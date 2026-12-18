@@ -9,13 +9,24 @@ The site serves static files. The browser connects to the private network direct
 - Install from the clean HTTPS preview on desktop and mobile. Close the app and open it again. Check that the invitation field is empty.
 - Test playback and reconnection on separate networks with temporary invitations. Test screen locking, network changes and disconnect. Review the [remaining checks](verification.md) before announcing platform support.
 
-## Set up Cloudflare Pages
+## Connect Cloudflare Pages to GitHub
 
-1. Use `p2p.sommerfeld.dev` for the player. Keep the registration at Namecheap and keep the existing nameservers. Check which provider operates those nameservers. Record any DNS records or redirects for the chosen subdomain. Leave the root domain, `www` and mail records unchanged.
-2. With the owner's authorization, create an empty [Pages Direct Upload project](https://developers.cloudflare.com/pages/get-started/direct-upload/) with production branch `main`. From the pinned development shell, an authorized operator can run `wrangler pages project create strims-player --production-branch main`. Use the actual project name in GitHub. Leave the domain disconnected for now. GitHub Actions builds the site. Leave the separate Workers configuration unused.
-3. Disable Web Analytics, automatic script injection, Rocket Loader and any HTML rewriting for this site. Remove cache overrides that conflict with the site's headers. The verification job checks the bytes users receive.
-4. Enable Actions on `sommerfelddev/strims-web-player`. Protect `main`, version tags and workflow changes. Create the [GitHub environment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) `cloudflare-pages` and restrict it to the branch `main`. Use a repository plan that supports environment secrets and branch restrictions. Leave required reviewers off for automatic deployments after activation.
-5. Set the following values in **Settings → Secrets and variables → Actions** and **Settings → Environments → cloudflare-pages**. Use an account-scoped [Pages Edit token](https://developers.cloudflare.com/pages/how-to/use-direct-upload-with-continuous-integration/) with no DNS or zone permissions. Keep it out of repository files, local builds and test logs.
+Use a [Git-connected Pages project](https://developers.cloudflare.com/pages/get-started/git-integration/) with automatic Pages builds disabled. GitHub Actions builds and tests the release. Wrangler uploads the same files to preview and production. Keep `DEPLOY_ENABLED` unset during setup. This variable controls only GitHub Actions.
+
+1. Make sure `main` exists on GitHub. With owner authorization, open **Workers & Pages → Create application → Continue to Pages → Import an existing Git repository**. Select GitHub and grant the Cloudflare app access to `sommerfelddev/strims-web-player` only. Select the repository and **Begin setup**.
+2. Set the project name to `strims-player` or another available name. Select `main` as the production branch, no framework preset, the repository root and `dist` as the output directory. Set the Pages build command to `exit 1`. Leave the custom domain disconnected.
+3. Save the project. If setup starts a native build, expect it to fail. The [nonzero exit code](https://developers.cloudflare.com/pages/configuration/build-configuration/) prevents Pages from publishing unverified files during setup. Keep the command in place as a precaution. Wrangler uploads bypass the native build command.
+4. Open **Settings → Build → Branch control**. Clear **Enable automatic production branch deployments**. Set **Preview branch** to **None**. Save [both branch settings](https://developers.cloudflare.com/pages/configuration/branch-build-controls/). Use the Actions verification job for required checks on GitHub. Cloudflare skips its Git checks when builds are disabled.
+5. Disable Web Analytics, automatic script injection, Rocket Loader and any HTML rewriting for this site. Remove cache overrides that conflict with the site's headers. The verification job checks the bytes users receive.
+
+Before each upload, the script reads the [Pages project settings](https://developers.cloudflare.com/api/pages/methods/get/). It checks the production branch, GitHub owner, repository name and repository ID when supplied. It requires either the global switch for automatic deployments to be off or both branch settings to be off. A failed check stops the Wrangler upload. It cannot stop a separate native build already triggered by a push.
+
+Existing [Direct Upload projects](https://developers.cloudflare.com/pages/get-started/direct-upload/) with production branch `main` still work. To add a Git connection to one, create a separate Git-connected project and verify it before moving any domain.
+
+## Set up GitHub Actions
+
+1. Enable Actions on `sommerfelddev/strims-web-player`. Protect `main`, version tags and workflow changes. Create the [GitHub environment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) `cloudflare-pages` and restrict it to the branch `main`. Use a repository plan that supports environment secrets and branch restrictions. Leave required reviewers off for automatic deployments after activation.
+2. Set the following values in **Settings → Secrets and variables → Actions** and **Settings → Environments → cloudflare-pages**. Use an account-scoped [Pages Edit token](https://developers.cloudflare.com/pages/how-to/use-direct-upload-with-continuous-integration/) with no DNS or zone permissions. Keep it out of repository files, local builds and test logs.
 
 | Name | Location | Value |
 | --- | --- | --- |
@@ -33,6 +44,8 @@ The site serves static files. The browser connects to the private network direct
 - After production authorization, set `PLAYER_PUBLIC_URL` to the project's assigned `https://<project>.pages.dev/` URL. Set `DEPLOY_ENABLED=true` and run the workflow on `main` to verify the first production upload before any DNS change.
 
 ## Connect the player subdomain
+
+Keep the registration at Namecheap and keep the existing nameservers. Check which provider operates those nameservers. Record any DNS records or redirects for the subdomain. Leave the root domain, `www` and mail records unchanged.
 
 1. Set `DEPLOY_ENABLED=preview` during the DNS change. Wait for any active production upload to finish. Obtain owner approval for the specific subdomain and any conflicting records.
 2. First open **Workers & Pages → project → Custom domains** in Cloudflare. Add the full hostname `p2p.sommerfeld.dev`. [Cloudflare requires this association](https://developers.cloudflare.com/pages/configuration/custom-domains/) before DNS can route traffic to the project. Copy the assigned production hostname, such as `strims-player.pages.dev`. Do not use a preview address.

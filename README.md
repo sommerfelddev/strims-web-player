@@ -48,7 +48,7 @@ Extract `release/strims-player.tar.gz` into an HTTPS document root or a subdirec
 
 | Host | Configuration |
 | --- | --- |
-| Cloudflare Pages | Upload `dist/` as a static site. The included `_headers` file sets headers. |
+| Cloudflare Pages | Connect the GitHub repository and disable automatic Pages builds for production and previews. GitHub Actions uploads the tested files with Wrangler. |
 | Cloudflare Workers Static Assets | Use `deploy/wrangler.jsonc` with Wrangler. |
 | GitHub Pages | Upload `dist/` as a Pages artifact. The HTML has a CSP and referrer policy. The host controls HTTP response headers. |
 | Vercel | Deploy the static `dist/` directory with its included `vercel.json`. |
@@ -56,7 +56,7 @@ Extract `release/strims-player.tar.gz` into an HTTPS document root or a subdirec
 
 Use HTTPS for the page and WSS for bootstrap. Keep the HTML cache short. Cache files with hashed names for up to one year. To roll back, restore a previous complete archive. Keep the source archive with the site. Cloudflare allows up to 25 MiB per asset. [Pages limits](https://developers.cloudflare.com/pages/platform/limits/) and [Workers limits](https://developers.cloudflare.com/workers/platform/limits/).
 
-The [deployment guide](docs/deployment.md) covers Cloudflare Pages, GitHub Actions, a subdomain on a Namecheap domain, fallback servers and rollback. Pages deployment is off by default. After activation, a successful push to `main` deploys the same archive to preview and production. Version tags such as `v1.2.3` publish the archive and checksum as a GitHub Release.
+The [deployment guide](docs/deployment.md) covers Cloudflare Pages, GitHub Actions, a subdomain on a Namecheap domain, fallback servers and rollback. Uploads from Actions are off by default. After activation, a successful push to `main` deploys the same archive to preview and production. Version tags such as `v1.2.3` publish the archive and checksum as a GitHub Release.
 
 Run `just test-hosting` after `just release` to check the archive on three local HTTPS servers. Use `just verify-deployment https://player.example.com/` to compare a live host with the release in `dist/`. Use the site URL without an invitation.
 

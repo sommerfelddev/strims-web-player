@@ -23,6 +23,8 @@ class DeploymentTests(unittest.TestCase):
             "DEPLOY_ENABLED": "preview",
             "GITHUB_REF": "refs/heads/main",
             "GITHUB_EVENT_NAME": "push",
+            "GITHUB_REPOSITORY": "example/player",
+            "GITHUB_REPOSITORY_ID": "12345",
             "GITHUB_SHA": "a" * 40,
             "GITHUB_RUN_ID": "42",
             "CLOUDFLARE_ACCOUNT_ID": "b" * 32,
@@ -36,6 +38,18 @@ class DeploymentTests(unittest.TestCase):
             "production_branch": "main",
             "subdomain": "player.pages.dev",
             "domains": ["player.example.com"],
+            "source": {
+                "type": "github",
+                "config": {
+                    "owner": "Example",
+                    "repo_name": "player",
+                    "repo_id": "12345",
+                    "production_branch": "main",
+                    "deployments_enabled": True,
+                    "production_deployments_enabled": False,
+                    "preview_deployment_setting": "none",
+                },
+            },
         }
 
     def test_denied_events_never_contact_pages(self):
@@ -57,16 +71,63 @@ class DeploymentTests(unittest.TestCase):
                     pages.deploy("production")
                 request.assert_not_called()
 
+    def check_project(self, project):
+        pages.check_project(
+            project,
+            "production",
+            self.env["PLAYER_PUBLIC_URL"],
+            self.env["GITHUB_REPOSITORY"],
+            self.env["GITHUB_REPOSITORY_ID"],
+        )
+
+    def test_allow_disabled_git_builds_and_existing_direct_upload(self):
+        self.check_project(self.project)
+        source = self.project["source"]
+        config = source["config"] | {
+            "deployments_enabled": False,
+            "production_deployments_enabled": True,
+            "preview_deployment_setting": "all",
+        }
+        self.check_project(self.project | {"source": source | {"config": config}})
+        self.check_project(self.project | {"source": None})
+        self.check_project({k: v for k, v in self.project.items() if k != "source"})
+
     def test_reject_wrong_projects(self):
         for changes in (
             {"production_branch": "preview"},
             {"source": {"type": "github"}},
+            {"source": {"type": "gitlab"}},
+            {"source": {}},
             {"domains": ["example.com"]},
         ):
-            with self.assertRaises(ValueError):
-                pages.check_project(
-                    self.project | changes, "production", self.env["PLAYER_PUBLIC_URL"]
-                )
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                self.check_project(self.project | changes)
+
+    def test_reject_wrong_repository_or_automatic_builds_before_upload(self):
+        source = self.project["source"]
+        for changes in (
+            {"owner": "other"},
+            {"repo_name": "other"},
+            {"repo_id": "999"},
+            {"production_branch": "other"},
+            {"production_deployments_enabled": True},
+            {"production_deployments_enabled": None},
+            {"preview_deployment_setting": "all"},
+            {"preview_deployment_setting": "custom"},
+            {"preview_deployment_setting": None},
+        ):
+            config = source["config"] | changes
+            project = self.project | {"source": source | {"config": config}}
+            response = io.StringIO(json.dumps({"result": project}))
+            with (
+                self.subTest(changes=changes),
+                patch.dict(os.environ, self.env, clear=True),
+                patch.object(pages, "urlopen", return_value=response),
+                patch.object(pages.subprocess, "run") as wrangler,
+            ):
+                with self.assertRaises(ValueError):
+                    pages.deploy("preview")
+                wrangler.assert_not_called()
 
     def test_deploy_branch_and_unique_url(self):
         for target, branch in (("preview", "preview"), ("production", "main")):

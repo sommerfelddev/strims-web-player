@@ -10,10 +10,32 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 
 
-def check_project(project, target, public_url):
-    source = (project.get("source") or {}).get("type")
-    if project["production_branch"] != "main" or source in {"github", "gitlab"}:
-        raise ValueError("Expected a Direct Upload project with production branch main")
+def check_project(project, target, public_url, repository, repository_id):
+    if project.get("production_branch") != "main":
+        raise ValueError("Set the Pages production branch to main")
+    # Direct Upload projects have no Git source.
+    source = project.get("source")
+    if source is not None:
+        if source.get("type") != "github":
+            raise ValueError("Expected a GitHub or Direct Upload project")
+        config = source.get("config") or {}
+        linked = f"{config.get('owner', '')}/{config.get('repo_name', '')}"
+        if linked.lower() != repository.lower() or (
+            config.get("repo_id") is not None
+            and str(config["repo_id"]) != repository_id
+        ):
+            raise ValueError("The Pages project must link to the Actions repository")
+        if config.get("production_branch", "main") != "main":
+            raise ValueError("Set the Git production branch to main")
+        automatic_builds_off = config.get("deployments_enabled") is False or (
+            config.get("production_deployments_enabled") is False
+            and config.get("preview_deployment_setting") == "none"
+        )
+        if not automatic_builds_off:
+            raise ValueError(
+                "Disable automatic production and preview deployments in Pages "
+                "under Settings > Build > Branch control"
+            )
     if target == "production":
         domains = [project["subdomain"], *(project.get("domains") or [])]
         if public_url.removesuffix("/") not in {f"https://{host}" for host in domains}:
@@ -45,7 +67,13 @@ def deploy(target):
     )
     with urlopen(request, timeout=20) as response:
         project = json.load(response)["result"]
-    check_project(project, target, env.get("PLAYER_PUBLIC_URL", ""))
+    check_project(
+        project,
+        target,
+        env.get("PLAYER_PUBLIC_URL", ""),
+        env.get("GITHUB_REPOSITORY", ""),
+        env.get("GITHUB_REPOSITORY_ID", ""),
+    )
     with tempfile.TemporaryDirectory() as temp:
         output = Path(temp) / "deployment.jsonl"
         subprocess.run(
