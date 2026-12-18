@@ -1,0 +1,67 @@
+# P2P Livestream Web Player
+
+P2P Livestream Web Player is a static website for viewing private Strims livestreams. The browser runs a Strims node and receives video through PPSPP. The site host serves application files.
+
+Paste a `strims1.` invitation from a compatible broadcaster to start watching. See the [integration notes](docs/integration.md) for the binary format and the checks the viewer applies.
+
+You can also share an invitation as a private link in the form `https://player.example.com/#strims1.<invitation>`. Opening the link clears the fragment from the address bar and starts playback. Anyone with the full link can use the invitation.
+
+The player tries to start with sound. If the browser allows only muted playback, select **Enable sound**. If it blocks all autoplay, select **Play**.
+
+Tap the video to show or hide controls. On a desktop, move the pointer to show controls and click the video to pause or resume. The **direct peers** count shows how many peers have a channel to your browser for the current stream. Select **Live** to return to the live stream. Open **More options** for diagnostics, picture-in-picture on supported browsers, and software information. Select **×** to disconnect.
+
+## Install the player
+
+Open the HTTPS site without an invitation. Use the install option in the browser menu if available. On iPhone, use Safari and select **Share → Add to Home Screen → Open as Web App**. See the [Apple instructions](https://support.apple.com/guide/iphone/turn-a-website-into-an-app-iph42ab2f3a7/ios).
+
+The app starts at the site root or its installation subdirectory. A fresh launch opens an empty invitation field. The player needs a network connection. It uses no service worker or offline cache.
+
+## Support and feedback
+
+Select **Buy me a coffee with Monero** on the invitation screen or below the video. Scan the QR code, copy the address or open a compatible wallet. The footer is hidden in fullscreen. Donations are optional. The site does not process payments.
+
+Self-hosters can change the name, short name and public donation address in [src/branding.json](src/branding.json) before building. The build generates the QR code locally from this address. Set `moneroAddress` to an empty string to remove the donation button and QR code.
+
+Keep invitations and private links out of public issues. Follow [SECURITY.md](SECURITY.md) for private reports.
+
+## Build and test
+
+Use the pinned Nix shell on x86-64 Linux. In aibox, approve the project `.envrc` to activate it. You can also use `nix develop`.
+
+```sh
+nix develop
+just setup
+just check
+just test
+just release
+just test-browser
+just test-hosting
+just test-integration
+```
+
+`just preview` serves the build on development loopback. `just test-upstream` runs the original Strims watch-page test. Read its output to check for a skip. The standalone integration test starts temporary native nodes and FFmpeg. It uses a separate HTTPS origin for the website.
+Use `just test-redistribution` to check two independent viewers. Use `just measure` to record asset sizes.
+
+## Deploy
+
+Extract `release/strims-player.tar.gz` into an HTTPS document root or a subdirectory such as `/player/`. Keep the trailing slash on the page URL. Serve WASM as `application/wasm`, the manifest as `application/manifest+json` and JavaScript as `application/javascript` or `text/javascript`. The app uses relative paths. It needs no server routes.
+
+| Host | Configuration |
+| --- | --- |
+| Cloudflare Pages | Upload `dist/` as a static site. The included `_headers` file sets headers. |
+| Cloudflare Workers Static Assets | Use `deploy/wrangler.jsonc` with Wrangler. |
+| GitHub Pages | Upload `dist/` as a Pages artifact. The HTML has a CSP and referrer policy. The host controls HTTP response headers. |
+| Vercel | Deploy the static `dist/` directory with its included `vercel.json`. |
+| Self-hosted HTTPS | See `deploy/Caddyfile` and `deploy/nginx.conf`. |
+
+Use HTTPS for the page and WSS for bootstrap. Keep the HTML cache short. Cache files with hashed names for up to one year. To roll back, restore a previous complete archive. Keep the source archive with the site. Cloudflare allows up to 25 MiB per asset. [Pages limits](https://developers.cloudflare.com/pages/platform/limits/) and [Workers limits](https://developers.cloudflare.com/workers/platform/limits/).
+
+The [deployment guide](docs/deployment.md) covers Cloudflare Pages, GitHub Actions, a subdomain on a Namecheap domain, fallback servers and rollback. Pages deployment is off by default. After activation, a successful push to `main` deploys the same archive to preview and production. Version tags such as `v1.2.3` publish the archive and checksum as a GitHub Release.
+
+Run `just test-hosting` after `just release` to check the archive on three local HTTPS servers. Use `just verify-deployment https://player.example.com/` to compare a live host with the release in `dist/`. Use the site URL without an invitation.
+
+## Update Strims
+
+Run `just update-upstream REV`. Check the patches, Rust and bindgen versions, and the locked package versions. Re-run the complete checks. Stage the new submodule pointer after the checks pass.
+
+This project uses the AGPL-3.0-only license. See [LICENSE](LICENSE). Each static artifact includes the corresponding source, upstream revision and upstream license notices.

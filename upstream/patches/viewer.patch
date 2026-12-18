@@ -1,0 +1,203 @@
+diff --git a/crates/strims-wasm/src/entry.rs b/crates/strims-wasm/src/entry.rs
+index d6b5c4f..e028ed1 100644
+--- a/crates/strims-wasm/src/entry.rs
++++ b/crates/strims-wasm/src/entry.rs
+@@ -9,8 +9,7 @@
+ //! lost. A `start` that throws is reported to the window as `fatal` by the
+ //! worker script.
+ //!
+-//! `start` opens the profiles in IndexedDB ([`IdbKv`], with no table
+-//! prefix) through a [`Manager`] on a [`WasmFactory`], and serves the UI's
++//! `start` opens the profiles in memory through a [`Manager`] on a [`WasmFactory`], and serves the UI's
+ //! frontend RPC connection on `frontend` ([`frontend::serve`]). A panic
+ //! posts `{type: "fatal", message}` on `signal`.
+ //!
+@@ -23,14 +22,13 @@ use std::rc::Rc;
+ use js_sys::{Object, Reflect};
+ use rand_core::SeedableRng;
+ use strims_base::rng::DetRng;
+-use strims_dao::store::STORE_VERSION;
++use strims_kv::MemoryKv;
+ use strims_session::Manager;
+ use wasm_bindgen::prelude::*;
+ use web_sys::MessagePort;
+
+ use crate::clock::WasmClock;
+ use crate::factory::WasmFactory;
+-use crate::kv::IdbKv;
+ use crate::options::Options;
+ use crate::{frontend, runtime};
+
+@@ -59,7 +57,7 @@ pub fn start_lines(options: JsValue, port: MessagePort, out: MessagePort) -> Res
+ pub const DEVICE_OS: &str = "web";
+
+ /// The worker's profiles and their sessions.
+-pub type WasmManager = Manager<IdbKv, WasmFactory, WasmClock>;
++pub type WasmManager = Manager<MemoryKv, WasmFactory, WasmClock>;
+
+ /// Starts the worker. `options` are the window's (see
+ /// [`crate::options`]); `frontend` carries the UI's RPC connection and
+@@ -96,8 +94,7 @@ pub fn start(
+         tracing::warn!("ignoring an option: {line}");
+     }
+     set_fatal_hook(&signal);
+-    let kv = IdbKv::new("", STORE_VERSION);
+-    set_outdated_hook(&kv, &signal);
++    let kv = MemoryKv::new();
+     let seed = crate::entropy::seed()
+         .map_err(|e| js_sys::Error::new(&format!("drawing a seed from entropy: {e}")))?;
+     let manager = Rc::new(WasmManager::new(
+@@ -126,14 +123,3 @@ fn set_fatal_hook(signal: &MessagePort) {
+         let _ = signal.post_message(&msg);
+     });
+ }
+-
+-/// Makes the store post `{type: "outdated"}` on `signal` once a newer
+-/// version of the program has opened it.
+-fn set_outdated_hook(kv: &IdbKv, signal: &MessagePort) {
+-    let signal = signal.clone();
+-    kv.on_outdated(move || {
+-        let msg = Object::new();
+-        let _ = Reflect::set(&msg, &"type".into(), &"outdated".into());
+-        let _ = signal.post_message(&msg);
+-    });
+-}
+diff --git a/crates/strims-wasm/src/log.rs b/crates/strims-wasm/src/log.rs
+index afcce34..ed1aed2 100644
+--- a/crates/strims-wasm/src/log.rs
++++ b/crates/strims-wasm/src/log.rs
+@@ -18,7 +18,6 @@ use std::panic::PanicHookInfo;
+ use std::rc::Rc;
+ use std::sync::Once;
+
+-use js_sys::Reflect;
+ use tracing::{Level, Metadata};
+ use tracing_subscriber::filter::LevelFilter;
+ use tracing_subscriber::fmt::MakeWriter;
+@@ -35,11 +34,11 @@ thread_local! {
+ /// Installs the console subscriber and the panic hook. `log_level` is a
+ /// zap level: −1 or less is debug, 0 info, 1 warn and 2 or more error.
+ /// Only the first call has an effect.
+-pub fn init(log_level: i32) {
++pub fn init(_log_level: i32) {
+     static INIT: Once = Once::new();
+     INIT.call_once(|| {
+         let subscriber = tracing_subscriber::fmt()
+-            .with_max_level(level(log_level))
++            .with_max_level(LevelFilter::OFF)
+             .without_time()
+             .with_ansi(false)
+             .with_writer(Console)
+@@ -59,22 +58,8 @@ pub fn set_fatal_hook(hook: impl Fn(&str) + 'static) {
+ }
+
+ /// The most verbose level a zap level shows.
+-fn level(log_level: i32) -> LevelFilter {
+-    match log_level {
+-        i32::MIN..=-1 => LevelFilter::DEBUG,
+-        0 => LevelFilter::INFO,
+-        1 => LevelFilter::WARN,
+-        _ => LevelFilter::ERROR,
+-    }
+-}
+-
+ fn on_panic(info: &PanicHookInfo<'_>) {
+     let message = info.to_string();
+-    let stack = Reflect::get(&js_sys::Error::new(""), &JsValue::from_str("stack"))
+-        .ok()
+-        .and_then(|s| s.as_string())
+-        .unwrap_or_default();
+-    console::error_1(&JsValue::from_str(&format!("{message}\n\nStack:\n{stack}")));
+     let hook = FATAL
+         .try_with(|f| f.try_borrow().ok().and_then(|f| f.clone()))
+         .ok()
+diff --git a/crates/strims-wasm/src/fetch.rs b/crates/strims-wasm/src/fetch.rs
+index 68b98e1..cb185a2 100644
+--- a/crates/strims-wasm/src/fetch.rs
++++ b/crates/strims-wasm/src/fetch.rs
+@@ -126,6 +126,8 @@ impl BrowserFetch {
+ impl HttpFetch for BrowserFetch {
+     fn fetch(&self, req: HttpRequest) -> LocalBoxFuture<'static, Result<HttpResponse, FetchError>> {
+         Box::pin(async move {
++            // A viewer never resolves remote HTTP metadata.
++            if !req.url.is_empty() { return Err(invalid("HTTP disabled")); }
+             req.check()?;
+             check_url(&req.url)?;
+             send(req).await
+diff --git a/src/web/wasm.ts b/src/web/wasm.ts
+index 75a8627..c4076c9 100644
+--- a/src/web/wasm.ts
++++ b/src/web/wasm.ts
+@@ -22,6 +22,7 @@ export interface WasmNodeOptions {
+   allowInsecureWs: boolean;
+   /** ICE server URLs, e.g. "stun:stun.example.com:3478". */
+   iceServers: string[];
++  endpoints: string[];
+   /** Starts the bare node the browser link tests control. */
+   e2e?: boolean;
+   /** With `e2e`, starts the testbed's lines worker beside the node. */
+@@ -171,8 +172,8 @@ export class FeedHost implements FeedOpener {
+ }
+
+ /** Every live peer connection of every node, for the debugger. */
+-const peerConnections: RTCPeerConnection[] = [];
+-(window as unknown as DebugWindow).__strims_rtc_peer_connections__ = peerConnections;
++export const peerConnections: RTCPeerConnection[] = [];
++
+
+ /**
+  * The frontend RPC connection. Each message on the port is one ArrayBuffer
+@@ -315,7 +316,8 @@ class PeerHost {
+
+     let pc: RTCPeerConnection;
+     try {
+-      pc = new RTCPeerConnection({ iceServers: iceServers.map((urls) => ({ urls })) });
++      if (this.peers.size >= 24 || iceServers.length) throw new Error("Peer policy");
++      pc = new RTCPeerConnection({ iceServers: [] });
+     } catch (e) {
+       this.post({ type: "closed", conn, reason: String(e) });
+       return;
+@@ -463,6 +465,10 @@ export const startWasmNode = (options: WasmNodeOptions, hooks: WasmNodeHooks = {
+   const worker = spawnWorker("svc");
+   const psi = options.e2e ? undefined : new MessageChannel();
+   const psiWorker = psi && startPsiWorker(options.logLevel, psi.port2);
++  if (psiWorker) {
++    psiWorker.onerror = () => close();
++    psiWorker.onmessage = () => close();
++  }
+   const frontend = new MessageChannel();
+   const signal = new MessageChannel();
+   const feedPorts = new MessageChannel();
+@@ -496,7 +502,10 @@ export const startWasmNode = (options: WasmNodeOptions, hooks: WasmNodeHooks = {
+     } satisfies WindowSignal);
+   document.addEventListener("visibilitychange", onVisibilityChange);
+
++  let closed = false;
+   const close = () => {
++    if (closed) return;
++    closed = true;
+     document.removeEventListener("visibilitychange", onVisibilityChange);
+     signal.port1.onmessage = null;
+     signal.port1.close();
+diff --git a/src/web/svc.worker.ts b/src/web/svc.worker.ts
+index 37b1e12..c067882 100644
+--- a/src/web/svc.worker.ts
++++ b/src/web/svc.worker.ts
+@@ -30,7 +30,16 @@ self.onmessage = ({ data }: MessageEvent<InitMessage>) => {
+     return;
+   }
+   const { options, frontend, signal, psi, feeds, lines } = data;
++  // Check each actual dial, including automatic reconnects.
++  const { endpoints, ...nodeOptions } = options;
++  const allowed = new Set(endpoints);
++  self.WebSocket = class extends WebSocket {
++    constructor(url: string | URL, protocols?: string | string[]) {
++      if (!allowed.has(String(url))) throw new Error("Blocked connection");
++      super(url, protocols);
++    }
++  };
+   init()
+-    .then(() => start(options, frontend, signal, psi, feeds, lines))
++    .then(() => start(nodeOptions, frontend, signal, psi, feeds, lines))
+     .catch((e) => signal.postMessage({ type: "fatal", message: String(e) } satisfies WorkerSignal));
+ };

@@ -1,0 +1,4 @@
+[submodule "upstream/strims"]
+	path = upstream/strims
+	url = https://github.com/MemeLabs/strims.git
+	shallow = true

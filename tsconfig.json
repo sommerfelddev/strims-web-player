@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "strict": false,
+    "noEmit": true,
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "jsx": "react-jsx",
+    "lib": ["DOM", "ES2022", "WebWorker"],
+    "types": ["node", "webpack-env"]
+  },
+  "include": [
+    "src",
+    "tests/*.ts",
+    "tests/*.mts",
+    ".build/strims/src/web/*.d.ts",
+    ".build/strims/src/types/**/*.d.ts"
+  ]
+}

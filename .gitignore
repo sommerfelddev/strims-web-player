@@ -1,0 +1,9 @@
+.build/
+.direnv/
+node_modules/
+dist/
+release/
+result
+
+/node_modules
+/tests/node_modules
