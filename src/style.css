@@ -151,6 +151,7 @@ button:hover {
   border-color: var(--accent);
 }
 button:focus-visible,
+summary:focus-visible,
 input:focus-visible,
 video:focus-visible,
 a:focus-visible {
@@ -405,10 +406,48 @@ video {
   border-radius: 0.5rem;
   font-size: 0.9rem;
 }
+.diagnostics {
+  width: 23rem;
+  padding-block: 0.6rem;
+  max-height: 92dvh;
+}
+.diagnostics header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.diagnostics h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+.diagnostics header button {
+  background: transparent;
+  border: none;
+  width: 44px;
+  margin-right: -0.5rem;
+  padding: 0;
+  font-size: 1.6rem;
+}
+.diagnostics header button:hover {
+  color: var(--accent);
+}
+.diagnostics h3 {
+  margin: 0 0 0.2rem;
+  color: var(--accent);
+  font-size: 0.85rem;
+}
+.diagnostics summary {
+  cursor: pointer;
+  padding-block: 0.75rem;
+  color: var(--accent);
+}
+.diagnostics .issue {
+  color: #ffce9c;
+  font-weight: 500;
+}
 output {
   display: grid;
   gap: 0.35rem;
-  margin-bottom: 1rem;
   color: var(--muted);
   font-size: 0.9rem;
   font-variant-numeric: tabular-nums;
@@ -468,5 +507,9 @@ output section {
   padding-top: 0.6rem;
   margin-top: 0.4rem;
   display: grid;
-  gap: 0.35rem;
+  gap: 0.15rem;
+}
+output > section:first-child {
+  border-top: 0;
+  padding-top: 0;
 }

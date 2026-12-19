@@ -194,11 +194,28 @@ async function openDiagnostics(page: Page) {
   await page.locator(".surface").hover();
   await page.getByRole("button", { name: "More options" }).click();
   await page.getByRole("button", { name: "Diagnostics" }).click();
-  await page.locator("output").waitFor({ timeout: 15000 });
+  const panel = page.locator("output");
+  await panel.waitFor({ timeout: 15000 });
+  assert.doesNotMatch(
+    await panel.innerText(),
+    /ICE state|STUN server|PPSPP|Received chunks/,
+  );
+  await panel.locator("summary").click();
 }
 
 async function readCounters(page: Page) {
   await openDiagnostics(page);
+  const panel = page.locator("output");
+  await panel
+    .getByText(/Stream bitrate\s*[\d.]+ (kbps|Mbps)/)
+    .waitFor({ timeout: 12000 });
+  await panel.getByText(/Frame rate\s*[\d.]+ fps/).waitFor({ timeout: 12000 });
+  const text = await panel.innerText();
+  assert.match(text, /Resolution\s*640 × 360/);
+  assert.match(text, /Video codec\s*H\.264/);
+  assert.match(text, /Audio codec\s*AAC/);
+  assert.match(text, /Buffered ahead\s*[\d.]+ s/);
+  assert.match(text, /Dropped frames\s*\d+/);
   const counters = (await page.locator("output span").allTextContents()).join(
     " · ",
   );
@@ -398,6 +415,18 @@ async function verifyMobile(url: string) {
     await checkControls(page);
     assert(await page.evaluate(() => document.querySelector("video")!.muted));
     await button("Enable sound").tap();
+    await button("More options").tap();
+    await button("Diagnostics").tap();
+    const diagnostics = page.getByRole("dialog", { name: "Diagnostics" });
+    await diagnostics.getByText("Resolution").waitFor();
+    assert(
+      await diagnostics.evaluate((el) => el.scrollWidth <= el.clientWidth),
+    );
+    assert.equal(
+      await diagnostics.locator("details").getAttribute("open"),
+      null,
+    );
+    await diagnostics.getByRole("button", { name: "Close" }).tap();
     assert(await page.evaluate(() => !document.querySelector("video")!.muted));
     if (branding.moneroAddress) {
       await button("Buy me a coffee with Monero").tap();
@@ -517,12 +546,12 @@ async function verifyRestrictedIce(origin: string, invitation: string) {
     );
     await openDiagnostics(page);
     const output = page.locator("output");
-    await output.getByText(/browser found no local ICE candidates/).waitFor({
+    await output.getByText(/Direct connections unavailable/).waitFor({
       timeout: 45000,
     });
     const panel = await output.innerText();
     assert.match(panel, /STUN server:\s*on/);
-    assert.match(panel, /Connected WebRTC peers:\s*0/);
+    assert.match(panel, /WebRTC connections\s*0/);
     assert.match(panel, /Local candidate events:\s*0/);
     assert.equal(stun.requests(), 0);
     console.log(
@@ -600,7 +629,7 @@ async function verifyRedistribution(
           .replaceAll("\n", " "),
       );
       assert.match(panel, /ICE state:\s*(connected|completed)/);
-      assert.doesNotMatch(panel, /browser found no local ICE candidates/);
+      assert.doesNotMatch(panel, /Direct connections unavailable/);
       assert.match(
         panel,
         /Selected pair:\s*(host|srflx|prflx) → (host|srflx|prflx)/,
@@ -1008,6 +1037,8 @@ async function main() {
         .getByText("Waiting for broadcaster")
         .waitFor({ timeout: 20000 });
       await page.getByRole("button", { name: "Diagnostics" }).click();
+      await page.locator("output").getByText("Waiting for media…").waitFor();
+      await page.locator("output summary").click();
       await page.locator("output").getByText("STUN server: off").waitFor();
       await page.getByRole("button", { name: "Close" }).click();
       await page.getByRole("button", { name: "Cancel", exact: true }).click();

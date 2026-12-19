@@ -11,6 +11,7 @@ import {
 } from "../../.build/strims/src/lib/media/units";
 import { startWasmNode } from "../../.build/strims/src/web/wasm";
 import { IceDiagnostics, type IceSnapshot } from "./ice";
+import { MediaDiagnostics } from "./media";
 import { mediaTransfers } from "./transfers";
 import { standing, aliasFor } from "../../.build/strims/src/watch/membership";
 import {
@@ -28,12 +29,10 @@ export interface PlaybackStats {
   transfers?: ReturnType<typeof mediaTransfers>;
   peers: number;
   directSwarmPeers?: bigint;
-  frames: number | null;
+  media?: ReturnType<MediaDiagnostics["read"]>;
+  playbackError?: boolean;
   receivedChunks?: bigint;
-  uploadedChunks?: bigint;
-  receivedBytes?: bigint;
   uploadedBytes?: bigint;
-  wasmBytes?: bigint;
 }
 
 export function delay(ms: number, signal: AbortSignal) {
@@ -78,6 +77,7 @@ export async function playStream(
   const client = new FrontendClient(node.bus as never, node.bus as never);
   const options = { timeout: 10000 };
   let player: UnitsPlayer | undefined;
+  const mediaStats = new MediaDiagnostics();
   let disposePlayback = () => {};
   const cleanup = () => {
     disposePlayback();
@@ -93,7 +93,6 @@ export async function playStream(
     if (details)
       fields.push(
         "node.runner.totals",
-        "memory.linear_memory_bytes",
         "node.runner.swarms.swarm",
         "node.links.host_id",
         "node.links.kind",
@@ -125,12 +124,13 @@ export async function playStream(
           ? mediaTransfers(metrics.node, swarm.swarm)
           : undefined,
       directSwarmPeers: swarm?.channels,
-      frames: player?.stats().droppedFrames ?? null,
+      media:
+        details && player
+          ? mediaStats.read(player.stats(), performance.now())
+          : undefined,
+      playbackError: !!video.error,
       receivedChunks: runner?.totals?.inbound?.chunk,
-      uploadedChunks: runner?.totals?.outbound?.chunk,
-      receivedBytes: runner?.totals?.inbound?.dataBytes,
       uploadedBytes: runner?.totals?.outbound?.dataBytes,
-      wasmBytes: metrics?.memory?.linearMemoryBytes,
     };
   });
   const run = async () => {
