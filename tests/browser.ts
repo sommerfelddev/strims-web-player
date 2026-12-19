@@ -693,9 +693,16 @@ async function main() {
           await page.reload();
           await waitForPlayback();
           assert(page.url() === permalink, "Reload must keep the private link");
+          // A history notification alone does not mean the fragment changed.
+          await page.evaluate(() => {
+            window.dispatchEvent(
+              new PopStateEvent("popstate", { state: history.state }),
+            );
+          });
+          assert(page.url() === permalink, "Same entry must keep playing");
+          await page.locator(".stage").waitFor({ state: "visible" });
           assert.equal(receivedInvitation, false);
           console.log("Playback resumed after reload.");
-          await page.locator(".stage").waitFor({ state: "visible" });
           if (round === 0) await verifyMobile(viewer + "#" + invitation);
           await page.locator(".surface").hover();
           await checkControls(page);

@@ -130,7 +130,6 @@ function App() {
     const readInvitationLink = () => {
       const fragment = window.location.hash;
       if (!fragment.startsWith(linkPrefix)) return;
-      if (control.current) stopSession();
       if (fragment.length > MAX_INVITATION_LENGTH + 1) {
         disconnect();
         setNotice("This invitation is too large.");
@@ -147,19 +146,20 @@ function App() {
     const restore = (event: PageTransitionEvent) => {
       if (event.persisted) disconnect();
     };
-    const traverse = (event: PopStateEvent) => {
+    // A popstate notification can refer to the current entry. Only a
+    // changed fragment can switch streams within the same document.
+    const changeLink = () => {
       stopSession();
-      if (event.state?.playerLink) clearInvitationLink();
+      if (history.state?.playerLink) clearInvitationLink();
+      else readInvitationLink();
     };
-    window.addEventListener("hashchange", readInvitationLink);
+    window.addEventListener("hashchange", changeLink);
     window.addEventListener("pagehide", stopSession);
     window.addEventListener("pageshow", restore);
-    window.addEventListener("popstate", traverse);
     return () => {
-      window.removeEventListener("hashchange", readInvitationLink);
+      window.removeEventListener("hashchange", changeLink);
       window.removeEventListener("pagehide", stopSession);
       window.removeEventListener("pageshow", restore);
-      window.removeEventListener("popstate", traverse);
       control.current?.abort();
     };
   }, []);
@@ -337,9 +337,7 @@ function App() {
             </button>
           </form>
           <aside>
-            Peers may receive video from you and see your IP address. Starting
-            playback puts your invitation in the address bar and may save it in
-            browser history.{" "}
+            Peers may receive video from you and see your IP address.{" "}
             <button className="link" onClick={() => about.current.showModal()}>
               Learn more
             </button>
