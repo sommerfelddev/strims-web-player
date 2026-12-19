@@ -420,6 +420,8 @@ output span {
 }
 output b {
   color: white;
+  text-align: right;
+  overflow-wrap: anywhere;
 }
 .idle:not(:has(:focus-visible)) .controls {
   opacity: 0;
@@ -460,4 +462,11 @@ output b {
   .controls {
     transition: opacity 160ms ease;
   }
+}
+output section {
+  border-top: 1px solid #495154;
+  padding-top: 0.6rem;
+  margin-top: 0.4rem;
+  display: grid;
+  gap: 0.35rem;
 }

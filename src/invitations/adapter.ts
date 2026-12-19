@@ -5,13 +5,18 @@ import {
 } from "../../.build/strims/src/apis/strims/network/v1/network.pb";
 import { BootstrapClient_ClientOptionsCase } from "../../.build/strims/src/apis/strims/network/v1/bootstrap/bootstrap.pb";
 import { certificateChain } from "../../.build/strims/src/lib/certificate";
-import { INVITATION_PREFIX, MAX_INVITATION_LENGTH } from "./format";
+import {
+  INVITATION_PREFIX,
+  STUN_PREFIX,
+  MAX_INVITATION_LENGTH,
+} from "./format";
 
 export interface ParsedInvitation {
   bytes: Uint8Array;
   networkKey: Uint8Array;
   swarmId: string;
   endpoints: string[];
+  stun?: string;
   expires: bigint;
 }
 
@@ -41,8 +46,11 @@ export function endpoint(value: string) {
     url.hash ||
     url.search ||
     url.origin === globalThis.location?.origin?.replace(/^https:/, "wss:") ||
+    host.length > 253 ||
     !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(host) ||
-    /\.(?:localhost|local|internal|lan|home|invalid|test|onion)$/.test(host)
+    /\.(?:localhost|local|internal|lan|home|invalid|test|onion|arpa)$/.test(
+      host,
+    )
   )
     throw invalid();
   if (url.href !== value) throw invalid();
@@ -56,10 +64,13 @@ export const adapter: InvitationAdapter = {
     if (input.length > MAX_INVITATION_LENGTH)
       throw new Error("This invitation is too large.");
     const code = input.trim();
-    if (!code.startsWith(INVITATION_PREFIX))
+    const useStun = code.startsWith(STUN_PREFIX);
+    if (!useStun && !code.startsWith(INVITATION_PREFIX))
       throw new Error("This invitation format is unsupported.");
     try {
-      const decoded = decode(code.slice(INVITATION_PREFIX.length));
+      const decoded = decode(
+        code.slice((useStun ? STUN_PREFIX : INVITATION_PREFIX).length),
+      );
       if (
         decoded.length <= swarmKeyBytes ||
         decoded.length > swarmKeyBytes + 65536
@@ -84,6 +95,18 @@ export const adapter: InvitationAdapter = {
         chain.some((c) => c.key.length !== 32)
       )
         throw invalid();
+      const endpoints = payload.bootstrapClients.map(
+        ({ clientOptions: options }) => {
+          if (
+            options.case !==
+              BootstrapClient_ClientOptionsCase.WEBSOCKET_OPTIONS ||
+            options.websocketOptions.insecureSkipVerifyTls
+          )
+            throw invalid();
+          return endpoint(options.websocketOptions.url);
+        },
+      );
+      if (useStun && endpoints.length !== 1) throw invalid();
       return {
         bytes,
         swarmId: `urn:ppspp:${base32Encode(swarmKey, "RFC4648", { padding: false })}`,
@@ -93,17 +116,10 @@ export const adapter: InvitationAdapter = {
           chain[0].notAfter,
         ),
         networkKey: chain[0].key,
-        endpoints: payload.bootstrapClients.map(
-          ({ clientOptions: options }) => {
-            if (
-              options.case !==
-                BootstrapClient_ClientOptionsCase.WEBSOCKET_OPTIONS ||
-              options.websocketOptions.insecureSkipVerifyTls
-            )
-              throw invalid();
-            return endpoint(options.websocketOptions.url);
-          },
-        ),
+        endpoints,
+        stun: useStun
+          ? `stun:${new URL(endpoints[0]).hostname}:3478`
+          : undefined,
       };
     } catch (error) {
       if (error instanceof Error && error.message === "version")

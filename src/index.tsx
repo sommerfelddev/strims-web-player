@@ -2,16 +2,16 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import branding from "./branding.json";
-import { INVITATION_PREFIX, MAX_INVITATION_LENGTH } from "./invitations/format";
+import { isInvitationLink, MAX_INVITATION_LENGTH } from "./invitations/format";
 import { PlayerControls } from "./PlayerControls";
 import "./style.css";
-import type { PlaybackStats } from "./streaming/engine";
+import { DiagnosticsDialog } from "./DiagnosticsDialog";
+import type { StatsReader } from "./streaming/engine";
 
 const emptyStatus = "Validating invitation";
-const linkPrefix = "#" + INVITATION_PREFIX;
 
 function clearInvitationLink() {
-  if (!location.hash.startsWith(linkPrefix)) return;
+  if (!isInvitationLink(location.hash)) return;
   const url = new URL(location.href);
   url.hash = "";
   try {
@@ -87,7 +87,9 @@ function App() {
   const [code, setCode] = useState("");
   const [notice, setNotice] = useState("");
   const [status, setStatus] = useState("");
-  const [getStats, setGetStats] = useState<() => Promise<PlaybackStats>>(null);
+  const [getStats, setGetStats] = useState<StatsReader>(null);
+  const [ready, setReady] = useState(false);
+  const [diagnostics, setDiagnostics] = useState(false);
   const [aspect, setAspect] = useState(16 / 9);
   const [canRetry, setCanRetry] = useState(false);
   const control = useRef<AbortController>(null);
@@ -102,6 +104,8 @@ function App() {
     control.current = null;
     wakeRetry.current = null;
     setGetStats(null);
+    setReady(false);
+    setDiagnostics(false);
     about.current.close();
     if (document.fullscreenElement === stage.current)
       void document.exitFullscreen().catch(() => undefined);
@@ -129,7 +133,7 @@ function App() {
     document.title = branding.name;
     const readInvitationLink = () => {
       const fragment = window.location.hash;
-      if (!fragment.startsWith(linkPrefix)) return;
+      if (!isInvitationLink(fragment)) return;
       if (fragment.length > MAX_INVITATION_LENGTH + 1) {
         disconnect();
         setNotice("This invitation is too large.");
@@ -192,6 +196,13 @@ function App() {
       const invitation = adapter.parse(invitationCode);
       await adapter.validate(invitation);
       if (!current()) return;
+      if (
+        invitation.stun &&
+        !window.confirm(
+          `Use ${invitation.stun}? This server and other peers can see your public IP address.`,
+        )
+      )
+        throw new Error("Connection cancelled.");
       try {
         history.replaceState(
           { playerLink: true },
@@ -204,8 +215,9 @@ function App() {
         );
       }
       setCode("");
-      const { playStream, AccessError, delay } =
+      const { playStream, AccessError, delay, IceDiagnostics } =
         await import("./streaming/engine");
+      const ice = new IceDiagnostics();
       for (let attempt = 0; current(); attempt++) {
         const run = new AbortController();
         const abort = () => run.abort();
@@ -217,8 +229,12 @@ function App() {
             video.current,
             run.signal,
             setStatus,
+            ice,
             (read) => {
               if (current()) setGetStats(() => read);
+            },
+            () => {
+              if (current()) setReady(true);
             },
           );
         } catch (error) {
@@ -229,7 +245,7 @@ function App() {
               error.message === "This invitation expired.")
           )
             throw error;
-          setGetStats(null);
+          setReady(false);
           setStatus("Waiting for broadcaster");
           setCanRetry(true);
         } finally {
@@ -337,7 +353,7 @@ function App() {
             </button>
           </form>
           <aside>
-            Peers may receive video from you and see your IP address.{" "}
+            Peers can receive video from you and see your public IP address.{" "}
             <button className="link" onClick={() => about.current.showModal()}>
               Learn more
             </button>
@@ -345,16 +361,19 @@ function App() {
           {branding.moneroAddress && <DonationFooter />}
         </main>
       )}
-      {status && !getStats && (
+      {status && !ready && (
         <main className="connecting">
           <h1 role="status">{status}</h1>
           <button onClick={disconnect}>Cancel</button>
+          {getStats && (
+            <button onClick={() => setDiagnostics(true)}>Diagnostics</button>
+          )}
           {canRetry && (
             <button onClick={() => wakeRetry.current?.()}>Retry</button>
           )}
         </main>
       )}
-      <div className="stage" ref={stage} hidden={!getStats}>
+      <div className="stage" ref={stage} hidden={!ready}>
         <div
           className="picture"
           style={{ width: `min(100%, calc(var(--video-height) * ${aspect}))` }}
@@ -369,18 +388,31 @@ function App() {
                 setAspect(media.videoWidth / media.videoHeight);
             }}
           />
-          {getStats && (
+          {ready && (
             <PlayerControls
               video={video.current}
               stage={stage.current}
               getStats={getStats}
+              diagnostics={() => setDiagnostics(true)}
               disconnect={disconnect}
               about={() => about.current.showModal()}
             />
           )}
         </div>
-        {getStats && branding.moneroAddress && <DonationFooter />}
+        {ready && branding.moneroAddress && <DonationFooter />}
+        {ready && diagnostics && (
+          <DiagnosticsDialog
+            getStats={getStats}
+            close={() => setDiagnostics(false)}
+          />
+        )}
       </div>
+      {!ready && diagnostics && (
+        <DiagnosticsDialog
+          getStats={getStats}
+          close={() => setDiagnostics(false)}
+        />
+      )}
       <dialog ref={about} aria-labelledby="about-title">
         <h2 id="about-title">About {branding.name}</h2>
         <p>
@@ -390,7 +422,7 @@ function App() {
         </p>
         <p>
           Your browser shares video with peers. They and the network operator
-          may see your IP address.
+          can see your public IP address.
         </p>
         <p>
           Anyone with the link can use your invitation. Refresh to reconnect.

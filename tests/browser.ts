@@ -21,6 +21,7 @@ import {
   QRCodeReader,
   RGBLuminanceSource,
 } from "@zxing/library";
+import { localStun } from "./stun";
 import branding from "../src/branding.json";
 import * as directory from "../.build/strims/src/apis/strims/network/v1/directory/directory.pb";
 
@@ -128,8 +129,21 @@ async function instrument(browser: Browser) {
     });
     window.RTCPeerConnection = class extends RTCPeerConnection {
       constructor(config?: RTCConfiguration) {
-        if (config?.iceServers?.length)
-          throw new Error("Unexpected ICE server");
+        const port = (window as any).stunPort;
+        if (config?.iceServers?.length || port) {
+          if (
+            !port ||
+            config?.iceServers?.length !== 1 ||
+            config.iceServers[0].urls !== "stun:source.example.com:3478"
+          )
+            throw new Error("Unexpected ICE server");
+          // Chromium's WebRTC resolver bypasses --host-resolver-rules.
+          // Map only the approved test name to the local UDP fixture.
+          config = {
+            ...config,
+            iceServers: [{ urls: "stun:127.0.0.1:" + port }],
+          };
+        }
         super(config);
         (window as any).rtc.push(this);
       }
@@ -170,11 +184,15 @@ function traffic(page: Page) {
   });
 }
 
-async function readCounters(page: Page) {
+async function openDiagnostics(page: Page) {
   await page.locator(".surface").hover();
   await page.getByRole("button", { name: "More options" }).click();
   await page.getByRole("button", { name: "Diagnostics" }).click();
   await page.locator("output").waitFor({ timeout: 15000 });
+}
+
+async function readCounters(page: Page) {
+  await openDiagnostics(page);
   const counters = (await page.locator("output span").allTextContents()).join(
     " · ",
   );
@@ -409,19 +427,121 @@ async function verifyMobile(url: string) {
   }
 }
 
+async function confirmStun(
+  page: Page,
+  navigate: () => Promise<unknown>,
+  accept: boolean,
+) {
+  const prompt = page
+    .waitForEvent("dialog", { timeout: 10000 })
+    .then(async (dialog) => {
+      const expected =
+        dialog.type() === "confirm" &&
+        dialog.message() ===
+          "Use stun:source.example.com:3478? This server and other peers can see your public IP address.";
+      if (expected && accept) await dialog.accept();
+      else await dialog.dismiss();
+      assert(
+        expected,
+        "Only the bootstrap hostname and STUN port may appear in the confirmation",
+      );
+    });
+  await Promise.all([prompt, navigate()]);
+}
+
+async function joinWithStun(
+  page: Page,
+  invitation: string,
+  port: number,
+  link: boolean,
+) {
+  const code = invitation.replace(/^strims1\./, "strims2.");
+  const viewer = page.url();
+  const configure = (port: number) => {
+    (window as any).stunPort = port;
+  };
+  await page.evaluate(configure, port);
+  const input = page.getByLabel("Invitation code");
+  if (link) {
+    await confirmStun(page, () => page.goto(viewer + "#" + code), false);
+    await page.getByRole("alert").getByText("Connection cancelled.").waitFor();
+    assert(page.url() === viewer);
+    assert(
+      await page.evaluate(
+        () => !(window as any).workers.size && !(window as any).rtc.length,
+      ),
+    );
+    await confirmStun(page, () => page.goto(viewer + "#" + code), true);
+  } else {
+    await input.fill(code);
+    await confirmStun(page, () => input.press("Enter"), true);
+  }
+  await page.locator(".stage").waitFor({ state: "visible", timeout: 90000 });
+  if (!link) {
+    await page.addInitScript((port) => {
+      if (location.hash.startsWith("#strims2."))
+        (window as any).stunPort = port;
+    }, port);
+    await confirmStun(page, () => page.reload(), true);
+    await page.locator(".stage").waitFor({ state: "visible", timeout: 90000 });
+  }
+  assert(
+    page.url() === viewer + "#" + code,
+    "Version 2 must retain its prefix on reload",
+  );
+}
+
+async function readVideoLink(page: Page) {
+  const panel = page.locator("output");
+  const text = await panel.innerText();
+  assert.doesNotMatch(
+    text,
+    /strims[12]\.|\.local\b|a=candidate:|a=fingerprint:|\b(?:\d{1,3}\.){3}\d{1,3}\b/,
+  );
+  const label = text.match(/Connection ([0-9a-f]{10})\b/)?.[1];
+  const channels = panel.locator(".media-transfer");
+  if (!label || (await channels.count()) !== 1) return;
+  const ids = (await channels.locator("strong").innerText()).match(
+    /(\d+) → (\d+)/,
+  );
+  if (!ids) return;
+  const [sent, received, sentBytes, receivedBytes, newBytes] = (
+    await channels.locator("b").allTextContents()
+  ).map(Number);
+  return {
+    label,
+    local: ids[1],
+    remote: ids[2],
+    sent,
+    received,
+    sentBytes,
+    receivedBytes,
+    newBytes,
+  };
+}
+
 async function verifyRedistribution(
   sender: Page,
   origin: string,
   invitation: string,
+  withStun: boolean,
 ) {
   const other = await launch();
+  const stun = await localStun();
   try {
     const context = await instrument(other);
     const receiver = await context.newPage();
     await receiver.goto(origin);
-    const input = receiver.getByLabel("Invitation code");
-    await input.fill(invitation);
-    await input.press("Enter");
+    if (withStun) {
+      await sender.locator(".surface").hover();
+      await sender.getByRole("button", { name: "Disconnect" }).click();
+      await joinWithStun(sender, invitation, stun.port, false);
+      await joinWithStun(receiver, invitation, stun.port, true);
+    } else {
+      const input = receiver.getByLabel("Invitation code");
+      await input.fill(invitation);
+      await input.press("Enter");
+    }
     await receiver.waitForFunction(
       () => document.querySelector("video")!.videoWidth > 0,
       undefined,
@@ -456,14 +576,71 @@ async function verifyRedistribution(
         .filter({ hasText: /^[1-9]\d* direct peers?$/ })
         .waitFor();
     }
-    const counters = await Promise.all([
-      readCounters(sender),
-      readCounters(receiver),
-    ]);
-    assert(counters.some((text) => /Sent chunks: [1-9]\d*/.test(text)));
-    assert(counters.every((text) => /Received chunks: [1-9]\d*/.test(text)));
-    console.log("Viewer PPSPP counters", counters);
+    await Promise.all([openDiagnostics(sender), openDiagnostics(receiver)]);
+    for (const page of [sender, receiver]) {
+      const panel = await page.locator("output").innerText();
+      console.log(
+        "Local diagnostics",
+        panel
+          .replace(/Connection [a-f0-9]{10}/g, "Connection")
+          .replaceAll("\n", " "),
+      );
+      assert.match(panel, /ICE state:\s*(connected|completed)/);
+      assert.match(
+        panel,
+        /Selected pair:\s*(host|srflx|prflx) → (host|srflx|prflx)/,
+      );
+      assert.match(
+        panel,
+        withStun ? /STUN server:\s*on/ : /STUN server:\s*off/,
+      );
+      if (withStun) assert.match(panel, /Local candidates:\s*.*srflx/);
+    }
+    assert(withStun ? stun.requests() >= 2 : stun.requests() === 0);
+    const sample = async () => {
+      const [a, b] = await Promise.all([
+        readVideoLink(sender),
+        readVideoLink(receiver),
+      ]);
+      if (
+        a &&
+        b &&
+        a.label === b.label &&
+        a.local === b.remote &&
+        b.local === a.remote
+      )
+        return [a, b];
+    };
+    const [first, second] = await eventually(sample, 10);
+    const delta = await eventually(async () => {
+      const pair = await sample();
+      if (!pair || pair[0].label !== first.label) return;
+      const [a, b] = pair;
+      const ab = [
+        a.sent - first.sent,
+        b.received - second.received,
+        a.sentBytes - first.sentBytes,
+        b.receivedBytes - second.receivedBytes,
+        b.newBytes - second.newBytes,
+      ];
+      const ba = [
+        b.sent - second.sent,
+        a.received - first.received,
+        b.sentBytes - second.sentBytes,
+        a.receivedBytes - first.receivedBytes,
+        a.newBytes - first.newBytes,
+      ];
+      if ([ab, ba].some((direction) => direction.every((value) => value > 0)))
+        return { ab, ba };
+    }, 40);
+    console.log(
+      "Matched PPSPP increases [sent chunks, received chunks, sent bytes, received bytes, new bytes accepted]",
+      delta,
+    );
+    for (const page of [sender, receiver])
+      await page.getByRole("button", { name: "Close" }).click();
   } finally {
+    stun.close();
     await other.close();
   }
 }
@@ -507,7 +684,7 @@ async function main() {
       key: readFileSync(join(temp, "key")),
     },
     (req, res) => {
-      if (req.url?.includes("strims1.")) receivedInvitation = true;
+      if (/strims[12]\./.test(req.url)) receivedInvitation = true;
       const path = new URL(req.url, "https://localhost").pathname;
       const asset = path.replace(/^\/(?:player\/)?/, "") || "index.html";
       if (!files.has(asset)) {
@@ -565,6 +742,10 @@ async function main() {
       await page.waitForTimeout(500);
       assert.deepEqual(await noState(), [0, 0, 0, 0, 0]);
       assert.deepEqual(outgoing, []);
+      await page
+        .getByText(/see your public IP address/)
+        .first()
+        .waitFor();
       await checkDonations(page, path === "/");
       await page.getByRole("button", { name: "Learn more" }).click();
       const about = page.getByRole("dialog");
@@ -602,7 +783,7 @@ async function main() {
 
       // Opening another invitation on this page is also a fragment navigation.
       await page.evaluate(() => {
-        location.hash = "strims1.invalid";
+        location.hash = "strims2.invalid";
       });
       await error.waitFor({ timeout: 5000 });
       assert.equal(page.url(), linked);
@@ -733,8 +914,8 @@ async function main() {
           await page.locator(".center").waitFor();
           await page.getByRole("button", { name: "Return to live" }).click();
           await page.getByRole("button", { name: "Pause" }).waitFor();
-          if (round === 0 && process.env.REDISTRIBUTION)
-            await verifyRedistribution(page, origin, invitation);
+          if (process.env.REDISTRIBUTION)
+            await verifyRedistribution(page, origin, invitation, round === 1);
           const sample = () =>
             page
               .locator("video")
@@ -807,6 +988,9 @@ async function main() {
         .getByRole("status")
         .getByText("Waiting for broadcaster")
         .waitFor({ timeout: 20000 });
+      await page.getByRole("button", { name: "Diagnostics" }).click();
+      await page.locator("output").getByText("STUN server: off").waitFor();
+      await page.getByRole("button", { name: "Close" }).click();
       await page.getByRole("button", { name: "Cancel", exact: true }).click();
       await input.waitFor();
       assert(!new URL(page.url()).hash, "Cancel must remove the invitation");

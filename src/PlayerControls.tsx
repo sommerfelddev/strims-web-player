@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { PlaybackStats } from "./streaming/engine";
+import type { StatsReader } from "./streaming/engine";
 
 const icons = {
   Play: "M6 4v16l14-8z",
@@ -46,34 +46,11 @@ function IconButton({
   );
 }
 
-function Diagnostics({ stats }: { stats: PlaybackStats }) {
-  const values = [
-    ["Connected WebRTC peers", stats.peers],
-    ["Dropped frames", stats.frames],
-    ["Received chunks", stats.receivedChunks],
-    ["Sent chunks", stats.uploadedChunks],
-    ["Received media bytes", stats.receivedBytes],
-    ["Sent media bytes", stats.uploadedBytes],
-    ["Node WASM memory bytes", stats.wasmBytes],
-  ];
-  return (
-    <output>
-      {values.map(
-        ([label, value]) =>
-          value != null && (
-            <span key={String(label)}>
-              {label}: <b>{String(value)}</b>
-            </span>
-          ),
-      )}
-    </output>
-  );
-}
-
 interface Props {
   video: HTMLVideoElement;
   stage: HTMLDivElement;
-  getStats: () => Promise<PlaybackStats>;
+  getStats: StatsReader;
+  diagnostics: () => void;
   disconnect: () => void;
   about: () => void;
 }
@@ -82,6 +59,7 @@ export function PlayerControls({
   video,
   stage,
   getStats,
+  diagnostics,
   disconnect,
   about,
 }: Props) {
@@ -93,8 +71,6 @@ export function PlayerControls({
   const [idle, setIdle] = useState(false);
   const [options, setOptions] = useState(false);
   const [directPeers, setDirectPeers] = useState<bigint>();
-  const [metrics, setMetrics] = useState<PlaybackStats>(null);
-  const diagnostics = useRef<HTMLDialogElement>(null);
   const hideTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => {
@@ -299,26 +275,11 @@ export function PlayerControls({
                 Picture-in-picture
               </button>
             )}
-            <button
-              onClick={async () => {
-                setMetrics(null);
-                diagnostics.current.showModal();
-                setMetrics(await getStats());
-              }}
-            >
-              Diagnostics
-            </button>
+            <button onClick={diagnostics}>Diagnostics</button>
             <button onClick={about}>About this player</button>
           </div>
         )}
       </div>
-      <dialog ref={diagnostics} aria-labelledby="diagnostics-title">
-        <h2 id="diagnostics-title">Diagnostics</h2>
-        {metrics ? <Diagnostics stats={metrics} /> : <p>Reading statistics…</p>}
-        <form method="dialog">
-          <button>Close</button>
-        </form>
-      </dialog>
     </div>
   );
 }

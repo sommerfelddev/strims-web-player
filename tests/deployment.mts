@@ -130,7 +130,7 @@ async function verify() {
       if (
         target.origin !== url.origin ||
         target.search ||
-        target.pathname.includes("strims1.") ||
+        /strims[12]\./.test(target.pathname) ||
         request.method() !== "GET" ||
         request.resourceType() === "media"
       ) {
@@ -161,7 +161,7 @@ async function verify() {
     assert.equal(await input.inputValue(), "");
     await page.waitForTimeout(500);
     await page.evaluate(() => {
-      location.hash = "strims1.invalid";
+      location.hash = "strims2.invalid";
     });
     await page
       .getByRole("alert")

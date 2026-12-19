@@ -9,19 +9,23 @@ import {
   chooseSinkMode,
   UnitsPlayer,
 } from "../../.build/strims/src/lib/media/units";
-import {
-  startWasmNode,
-  peerConnections,
-} from "../../.build/strims/src/web/wasm";
+import { startWasmNode } from "../../.build/strims/src/web/wasm";
+import { IceDiagnostics, type IceSnapshot } from "./ice";
+import { mediaTransfers } from "./transfers";
 import { standing, aliasFor } from "../../.build/strims/src/watch/membership";
 import {
   streamFormat,
   StreamFormat,
 } from "../../.build/strims/src/lib/media/mime";
 
+export { IceDiagnostics };
 export class AccessError extends Error {}
 
+export type StatsReader = (details?: boolean) => Promise<PlaybackStats>;
 export interface PlaybackStats {
+  ice?: IceSnapshot[];
+  stun: boolean;
+  transfers?: ReturnType<typeof mediaTransfers>;
   peers: number;
   directSwarmPeers?: bigint;
   frames: number | null;
@@ -55,16 +59,22 @@ export async function playStream(
   video: HTMLVideoElement,
   signal: AbortSignal,
   status: (text: string) => void,
-  ready: (stats: () => Promise<PlaybackStats>) => void,
+  ice: IceDiagnostics,
+  stats: (read: StatsReader) => void,
+  ready: () => void,
 ) {
   if (chooseSinkMode() === null)
     throw new AccessError("This browser cannot play this stream format.");
-  const node = startWasmNode({
-    iceServers: [],
-    endpoints: invitation.endpoints,
-    allowInsecureWs: false,
-    logLevel: 2,
-  });
+  const node = startWasmNode(
+    {
+      iceServers: [],
+      stun: invitation.stun,
+      endpoints: invitation.endpoints,
+      allowInsecureWs: false,
+      logLevel: 2,
+    },
+    { onPeer: ice.track },
+  );
   const client = new FrontendClient(node.bus as never, node.bus as never);
   const options = { timeout: 10000 };
   let player: UnitsPlayer | undefined;
@@ -77,6 +87,51 @@ export async function playStream(
   signal.addEventListener("abort", cleanup, { once: true });
   const disconnected = new Promise<never>((_, reject) => {
     node.bus.once("close", () => reject(new Error("Connection closed.")));
+  });
+  stats(async (details = false) => {
+    const fields = ["node.runner.swarms.id", "node.runner.swarms.channels"];
+    if (details)
+      fields.push(
+        "node.runner.totals",
+        "memory.linear_memory_bytes",
+        "node.runner.swarms.swarm",
+        "node.links.host_id",
+        "node.links.kind",
+        "node.runner.peers.host_id",
+        "node.runner.peers.channels.swarm",
+        "node.runner.peers.channels.channel",
+        "node.runner.peers.channels.peer_channel",
+        "node.runner.peers.channels.stats.inbound",
+        "node.runner.peers.channels.stats.outbound",
+      );
+    const metrics = signal.aborted
+      ? undefined
+      : await client.metrics
+          .readMetrics({ fields }, options)
+          .then(({ metrics }) => metrics)
+          .catch(() => undefined);
+    const runner = metrics?.node?.runner;
+    const swarm = runner?.swarms.find(
+      ({ id }) =>
+        `urn:ppspp:${base32Encode(id, "RFC4648", { padding: false })}` ===
+        invitation.swarmId,
+    );
+    return {
+      peers: ice.connected,
+      stun: !!invitation.stun,
+      ice: details ? await ice.read() : undefined,
+      transfers:
+        details && swarm
+          ? mediaTransfers(metrics.node, swarm.swarm)
+          : undefined,
+      directSwarmPeers: swarm?.channels,
+      frames: player?.stats().droppedFrames ?? null,
+      receivedChunks: runner?.totals?.inbound?.chunk,
+      uploadedChunks: runner?.totals?.outbound?.chunk,
+      receivedBytes: runner?.totals?.inbound?.dataBytes,
+      uploadedBytes: runner?.totals?.outbound?.dataBytes,
+      wasmBytes: metrics?.memory?.linearMemoryBytes,
+    };
   });
   const run = async () => {
     status("Connecting to network");
@@ -162,39 +217,7 @@ export async function playStream(
       const start = () => {
         if (started) return;
         started = true;
-        ready(async () => {
-          const { metrics } = await client.metrics
-            .readMetrics(
-              {
-                fields: [
-                  "node.runner.totals",
-                  "node.runner.swarms.id",
-                  "node.runner.swarms.channels",
-                  "memory.linear_memory_bytes",
-                ],
-              },
-              options,
-            )
-            .catch(() => ({ metrics: undefined }));
-          const totals = metrics?.node?.runner?.totals;
-          const swarm = metrics?.node?.runner?.swarms.find(
-            ({ id }) =>
-              `urn:ppspp:${base32Encode(id, "RFC4648", { padding: false })}` ===
-              invitation.swarmId,
-          );
-          return {
-            directSwarmPeers: swarm?.channels,
-            peers: peerConnections.filter(
-              (p) => p.connectionState === "connected",
-            ).length,
-            frames: player?.stats().droppedFrames ?? null,
-            receivedChunks: totals?.inbound?.chunk,
-            uploadedChunks: totals?.outbound?.chunk,
-            receivedBytes: totals?.inbound?.dataBytes,
-            uploadedBytes: totals?.outbound?.dataBytes,
-            wasmBytes: metrics?.memory?.linearMemoryBytes,
-          };
-        });
+        ready();
       };
       let timer: ReturnType<typeof setTimeout>;
       const check = () => {

@@ -125,39 +125,76 @@ index 68b98e1..cb185a2 100644
              check_url(&req.url)?;
              send(req).await
 diff --git a/src/web/wasm.ts b/src/web/wasm.ts
-index 75a8627..c4076c9 100644
 --- a/src/web/wasm.ts
 +++ b/src/web/wasm.ts
-@@ -22,6 +22,7 @@ export interface WasmNodeOptions {
+@@ -22,6 +22,8 @@
    allowInsecureWs: boolean;
    /** ICE server URLs, e.g. "stun:stun.example.com:3478". */
    iceServers: string[];
 +  endpoints: string[];
++  stun?: string;
    /** Starts the bare node the browser link tests control. */
    e2e?: boolean;
    /** With `e2e`, starts the testbed's lines worker beside the node. */
-@@ -171,8 +172,8 @@ export class FeedHost implements FeedOpener {
+@@ -103,6 +105,7 @@
+
+ /** What a page hooks into its node: the testbed's reads of its signalling. */
+ export interface WasmNodeHooks {
++  onPeer?: (pc: RTCPeerConnection, active: boolean) => void;
+   onSignalTiming?: (t: SignalTiming) => void;
  }
 
- /** Every live peer connection of every node, for the debugger. */
+@@ -170,10 +173,6 @@
+   }
+ }
+
+-/** Every live peer connection of every node, for the debugger. */
 -const peerConnections: RTCPeerConnection[] = [];
 -(window as unknown as DebugWindow).__strims_rtc_peer_connections__ = peerConnections;
-+export const peerConnections: RTCPeerConnection[] = [];
-+
-
+-
  /**
   * The frontend RPC connection. Each message on the port is one ArrayBuffer
-@@ -315,7 +316,8 @@ class PeerHost {
+  * of whole varint-delimited Calls. It emits `data` with a Uint8Array per
+@@ -248,6 +247,8 @@
+
+   constructor(
+     private post: (msg: WindowSignal, transfer?: Transferable[]) => void,
++    private stun: string | undefined,
++    private onPeer?: WasmNodeHooks["onPeer"],
+     private timing?: (t: SignalTiming) => void
+   ) {}
+
+@@ -315,7 +316,8 @@
 
      let pc: RTCPeerConnection;
      try {
 -      pc = new RTCPeerConnection({ iceServers: iceServers.map((urls) => ({ urls })) });
 +      if (this.peers.size >= 24 || iceServers.length) throw new Error("Peer policy");
-+      pc = new RTCPeerConnection({ iceServers: [] });
++      pc = new RTCPeerConnection({ iceServers: this.stun ? [{ urls: this.stun }] : [] });
      } catch (e) {
        this.post({ type: "closed", conn, reason: String(e) });
        return;
-@@ -463,6 +465,10 @@ export const startWasmNode = (options: WasmNodeOptions, hooks: WasmNodeHooks = {
+@@ -323,7 +325,7 @@
+     const peer: Peer = { pc, gatherTimeoutMs, chain: Promise.resolve(), connected: false };
+     this.peers.set(conn, peer);
+     this.timing?.({ step: "create", conn, at: hostMs() });
+-    peerConnections.push(pc);
++    this.onPeer?.(pc, true);
+     pc.onconnectionstatechange = () => this.onConnectionStateChange(conn, peer);
+
+     try {
+@@ -375,9 +377,8 @@
+   private forget(conn: number, peer: Peer) {
+     if (this.peers.get(conn) === peer) this.peers.delete(conn);
+     peer.pc.onconnectionstatechange = null;
++    this.onPeer?.(peer.pc, false);
+     peer.pc.close();
+-    const i = peerConnections.indexOf(peer.pc);
+-    if (i !== -1) peerConnections.splice(i, 1);
+   }
+ }
+
+@@ -463,6 +464,10 @@
    const worker = spawnWorker("svc");
    const psi = options.e2e ? undefined : new MessageChannel();
    const psiWorker = psi && startPsiWorker(options.logLevel, psi.port2);
@@ -168,7 +205,17 @@ index 75a8627..c4076c9 100644
    const frontend = new MessageChannel();
    const signal = new MessageChannel();
    const feedPorts = new MessageChannel();
-@@ -496,7 +502,10 @@ export const startWasmNode = (options: WasmNodeOptions, hooks: WasmNodeHooks = {
+@@ -482,6 +487,9 @@
+   }
+   const peers = new PeerHost(
+     (msg, transfer) => signal.port1.postMessage(msg, transfer ?? []),
++    options.stun && options.endpoints.length === 1 &&
++      options.stun === `stun:${new URL(options.endpoints[0]).hostname}:3478` ? options.stun : undefined,
++    hooks.onPeer,
+     hooks.onSignalTiming
+   );
+
+@@ -496,7 +504,10 @@
      } satisfies WindowSignal);
    document.addEventListener("visibilitychange", onVisibilityChange);
 
@@ -188,7 +235,7 @@ index 37b1e12..c067882 100644
    }
    const { options, frontend, signal, psi, feeds, lines } = data;
 +  // Check each actual dial, including automatic reconnects.
-+  const { endpoints, ...nodeOptions } = options;
++  const { endpoints, stun: _stun, ...nodeOptions } = options;
 +  const allowed = new Set(endpoints);
 +  self.WebSocket = class extends WebSocket {
 +    constructor(url: string | URL, protocols?: string | string[]) {
