@@ -248,3 +248,190 @@ index 37b1e12..c067882 100644
 +    .then(() => start(nodeOptions, frontend, signal, psi, feeds, lines))
      .catch((e) => signal.postMessage({ type: "fatal", message: String(e) } satisfies WorkerSignal));
  };
+diff --git a/src/lib/media/sink.ts b/src/lib/media/sink.ts
+--- a/src/lib/media/sink.ts
++++ b/src/lib/media/sink.ts
+@@ -4,7 +4,7 @@
+ import { Range, timeRanges } from "./ranges";
+
+ /** Seconds of media kept behind the playback position. */
+-export const BACK_BUFFER = 10;
++export const BACK_BUFFER = 12;
+ /** Media behind the back buffer is evicted once this many more seconds pile up. */
+ export const EVICT_SLACK = 5;
+ /** Seconds kept behind the playback position when the browser's quota is reached. */
+diff --git a/src/lib/media/live.ts b/src/lib/media/live.ts
+--- a/src/lib/media/live.ts
++++ b/src/lib/media/live.ts
+@@ -91,6 +91,7 @@
+   seek?: number;
+   /** Start playing: the join's seek is set. */
+   play?: boolean;
++  pause?: boolean;
+ }
+
+ export interface LiveStats {
+@@ -146,6 +147,7 @@
+   private bump = 0;
+   private lastTick: number | null = null;
+   private stallStart: number | null = null;
++  private stalledAt = 0;
+   /** A seek came since the open stall began. */
+   private stallSeeked = false;
+   private counts = {
+@@ -159,6 +161,14 @@
+   private joinTime: number | null = null;
+   private lag: number | null = null;
+
++  constructor(private readonly fixedTarget?: number) {
++    if (fixedTarget !== undefined) this.target = fixedTarget;
++  }
++
++  get buffering(): boolean {
++    return this.fixedTarget !== undefined && (!this.joined || this.stallStart !== null);
++  }
++
+   // Media up to `frontier` became playable at `at`.
+   arrive(at: number, frontier: number): void {
+     this.firstAt ??= at;
+@@ -202,9 +212,10 @@
+
+   tick(s: PlaybackState): Action {
+     this.expire(s.now);
+-    this.updateTarget(s.now);
++    if (this.fixedTarget === undefined) this.updateTarget(s.now);
+     const edge = this.edge.length ? s.now + this.edge[0].ahead : null;
+     this.lag = edge === null || !this.joined ? null : edge - s.currentTime;
++    if (this.fixedTarget !== undefined) return this.tickFixed(s, edge);
+     if (edge !== null) {
+       this.history.push({ now: s.now, ahead: this.edge[0].ahead });
+       while (this.history.length > 1 && this.history[1].now <= s.now - JOIN_SETTLE) {
+@@ -258,6 +269,36 @@
+         this.counts.stallSeeks++;
+         return this.seek(t);
+       }
++    }
++    return {};
++  }
++
++  private tickFixed(s: PlaybackState, edge: number | null): Action {
++    if (s.seeking) return {};
++
++    if (this.joined && this.stallStart === null && s.waiting && !s.paused) {
++      this.stallStart = s.now;
++      this.stalledAt = s.currentTime;
++      this.counts.stalls++;
++      // Stop native playback from resuming as soon as the next frames arrive.
++      return { pause: true };
++    }
++
++    const position = edge === null ? null : this.position(edge, s.ranges);
++    if (this.buffering && position !== null && (!this.joined || position >= this.stalledAt)) {
++      if (!this.joined) {
++        this.joined = true;
++        this.joinTime = s.now - this.firstAt;
++      } else {
++        this.counts.stallTime += s.now - this.stallStart;
++        this.counts.stallSeeks++;
++        this.stallStart = null;
++      }
++      return { seek: position, play: true };
++    }
++    if (!this.buffering && !s.paused && position !== null && position - s.currentTime > SEEK_EXCESS) {
++      this.counts.seeks++;
++      return { seek: position };
+     }
+     return {};
+   }
+diff --git a/src/lib/media/units.ts b/src/lib/media/units.ts
+--- a/src/lib/media/units.ts
++++ b/src/lib/media/units.ts
+@@ -29,6 +29,8 @@
+ export const WINDOW_BATCHES = 1024;
+
+ export interface PlayerHandlers {
++  /** Fixed live delay and minimum continuous buffer, in seconds. */
++  liveDelay?: number;
+   /**
+    * Points the video at the stream's media: a worker MediaSource's handle
+    * or a window MediaSource's object URL, with the stream's AirPlay source
+@@ -158,7 +160,7 @@
+   private worker: Worker | null = null;
+   private sink: MediaSink | null = null;
+   private url: string | null = null;
+-  private live = new LiveEdge();
++  private live: LiveEdge;
+   private cues: CueTracks;
+   private timer: ReturnType<typeof setInterval>;
+   private lastPosition = 0;
+@@ -208,7 +210,9 @@
+     private readonly handlers: PlayerHandlers = {},
+     private readonly createWorker: () => Worker = defaultWorker
+   ) {
++    this.live = new LiveEdge(handlers.liveDelay);
+     this.cues = new CueTracks(video);
++    video.addEventListener("play", this.onPlay);
+     this.airPlay = handlers.airPlay && airPlayCapable() ? handlers.airPlay : null;
+     this.mode = this.airPlay ? SinkMode.Window : chooseSinkMode();
+     video.disableRemotePlayback = !this.airPlay;
+@@ -315,6 +319,7 @@
+     clearInterval(this.timer);
+     this.stop();
+     this.closeFeed();
++    this.video.removeEventListener("play", this.onPlay);
+     this.video.removeEventListener("waiting", this.onWaiting);
+     this.video.removeEventListener("playing", this.onPlaying);
+     this.video.removeEventListener("seeked", this.onPlaying);
+@@ -498,7 +503,11 @@
+         this.ended = false;
+         if (this.playedOut) {
+           this.playedOut = false;
+-          this.resumeAt = this.video.currentTime;
++          if (this.handlers.liveDelay === undefined) {
++            this.resumeAt = this.video.currentTime;
++          } else {
++            this.live.rejoin();
++          }
+         }
+         this.sink?.media(out.data);
+         const keep: UnitInfo["kind"] = this.hasVideo ? "video" : "audio";
+@@ -551,8 +560,17 @@
+     return unit ? Date.now() - (unit.published + (t - unit.pts) * 1000) : null;
+   }
+
++  get buffering(): boolean {
++    return this.live.buffering;
++  }
++
++  private onPlay = () => {
++    if (this.buffering) this.video.pause();
++  };
++
+   private onWaiting = () => {
+     this.waiting = true;
++    if (this.handlers.liveDelay !== undefined) this.tick();
+   };
+
+   private onPlaying = () => {
+@@ -604,7 +622,7 @@
+       this.position(now);
+       return;
+     }
+-    if (this.ended) {
++    if (this.ended && !this.buffering) {
+       // Played out to the end: nothing more to chase.
+       this.position(now);
+       return;
+@@ -620,10 +638,12 @@
+       seeking: v.seeking,
+       waiting: this.waiting || stuck,
+     });
++    if (action.pause) v.pause();
+     if (action.seek !== undefined) {
+       v.currentTime = action.seek;
+     }
+     if (action.play) {
++      this.waiting = false;
+       void (this.handlers.play ? this.handlers.play() : v.play().catch(() => undefined));
+     }
+     this.position(now);

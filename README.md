@@ -12,6 +12,8 @@ The player tries to start with sound. If the browser allows only muted playback,
 
 Tap the video to show or hide controls. On a desktop, move the pointer to show controls and click the video to pause or resume. The **direct peers** count shows how many peers have a channel to your browser for the current stream. Select **Live** to return to the live stream. Open **More options** for diagnostics, picture-in-picture on supported browsers, and software information. Select **×** to disconnect.
 
+The player targets a six-second delay behind the live edge. It waits for six continuous seconds of playable media before starting or resuming after a stall. It keeps a 12-second back buffer when browser storage permits.
+
 Version 1 uses no STUN server. Version 2 uses the bootstrap host for STUN on UDP port 3478. That server and peers can see your public IP address. Open invitations only from trusted sources. See [Check direct video transfer](docs/peers.md) for a two-device test and help with ICE failures.
 
 ## Install the player

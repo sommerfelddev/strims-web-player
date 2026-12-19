@@ -13,6 +13,7 @@ import { startWasmNode } from "../../.build/strims/src/web/wasm";
 import { IceDiagnostics, type IceSnapshot } from "./ice";
 import { MediaDiagnostics } from "./media";
 import { mediaTransfers } from "./transfers";
+import { LIVE_DELAY } from "./timing";
 import { standing, aliasFor } from "../../.build/strims/src/watch/membership";
 import {
   streamFormat,
@@ -219,12 +220,17 @@ export async function playStream(
       const start = () => {
         if (started) return;
         started = true;
+        lastFrame = Date.now();
+        clearTimeout(timer);
         ready();
       };
       let timer: ReturnType<typeof setTimeout>;
       const check = () => {
-        if (video.readyState >= 2 && video.videoWidth) start();
-        if (started && Date.now() > lastFrame + 20000 && !video.paused)
+        if (
+          started &&
+          Date.now() > lastFrame + 20000 &&
+          (!video.paused || player?.buffering)
+        )
           reject(new Error("Playback stalled."));
       };
       let lastFrame = Date.now();
@@ -239,7 +245,6 @@ export async function playStream(
       const dispose = () => {
         clearInterval(monitor);
         clearTimeout(timer);
-        video.removeEventListener("loadeddata", loaded);
       };
       disposePlayback = dispose;
       signal.addEventListener(
@@ -250,16 +255,12 @@ export async function playStream(
         },
         { once: true },
       );
-      const loaded = () => {
-        clearTimeout(timer);
-        start();
-      };
-      video.addEventListener("loadeddata", loaded, { once: true, signal });
       timer = setTimeout(() => {
         dispose();
         reject(new Error("No video received."));
       }, 20000);
       player = new UnitsPlayer(video, {
+        liveDelay: LIVE_DELAY,
         feed: (port, replaces) =>
           node.feeds.open(
             {
@@ -276,6 +277,7 @@ export async function playStream(
             },
           ),
         play: async () => {
+          start();
           try {
             await video.play();
           } catch (error) {

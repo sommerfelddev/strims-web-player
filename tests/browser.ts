@@ -272,6 +272,69 @@ async function checkControls(page: Page) {
   );
 }
 
+async function checkStallRecovery(page: Page) {
+  const result = await page.evaluate(async () => {
+    const video = document.querySelector("video")!;
+    const deadline = AbortSignal.timeout(18000);
+    const seeked = new Promise<void>((resolve, reject) => {
+      deadline.addEventListener(
+        "abort",
+        () => reject(new Error("Seek timed out")),
+        { once: true },
+      );
+      video.addEventListener("seeked", () => resolve(), {
+        once: true,
+        signal: deadline,
+      });
+    });
+    video.currentTime = video.buffered.end(video.buffered.length - 1) - 0.1;
+    await seeked;
+    const stalledAt = video.currentTime;
+    const resumed = new Promise<{ position: number; ahead: number }>(
+      (resolve, reject) => {
+        deadline.addEventListener(
+          "abort",
+          () => reject(new Error("Stall recovery timed out")),
+          { once: true },
+        );
+        video.addEventListener(
+          "play",
+          () => {
+            const position = video.currentTime;
+            let ahead = 0;
+            for (let i = 0; i < video.buffered.length; i++) {
+              if (
+                video.buffered.start(i) <= position &&
+                position <= video.buffered.end(i)
+              ) {
+                ahead = video.buffered.end(i) - position;
+                break;
+              }
+            }
+            resolve({ position, ahead });
+          },
+          { once: true, signal: deadline },
+        );
+      },
+    );
+    video.dispatchEvent(new Event("waiting"));
+    return {
+      stalledAt,
+      held: video.paused,
+      resumed: await resumed,
+    };
+  });
+  assert(result.held, "A waiting video must pause while rebuilding its buffer");
+  assert(
+    result.resumed.position >= result.stalledAt - 0.002,
+    "Recovery must not replay old media",
+  );
+  assert(
+    result.resumed.ahead >= 5.998,
+    "Recovery requires six contiguous seconds",
+  );
+}
+
 async function checkInstallation(page: Page, base: string) {
   const cdp = await page.context().newCDPSession(page);
   const { manifest, errors, url } = await cdp.send("Page.getAppManifest");
@@ -919,6 +982,25 @@ async function main() {
             assert.deepEqual(await noState(), [0, 0, 0, 0, 0]);
           }
           const started = Date.now();
+          await page.addInitScript(() => {
+            document.addEventListener(
+              "play",
+              (event) => {
+                const video = event.target as HTMLVideoElement;
+                for (let i = 0; i < video.buffered.length; i++)
+                  if (
+                    video.buffered.start(i) <= video.currentTime &&
+                    video.currentTime < video.buffered.end(i)
+                  ) {
+                    Object.assign(window, {
+                      firstBuffer: video.buffered.end(i) - video.currentTime,
+                    });
+                    break;
+                  }
+              },
+              { capture: true, once: true },
+            );
+          });
           if (round === 0) await page.goto(permalink);
           else await input.press("Enter");
           const waitForPlayback = () =>
@@ -950,6 +1032,13 @@ async function main() {
           );
           await page.reload();
           await waitForPlayback();
+          const firstBuffer = await page.evaluate(
+            () => (window as any).firstBuffer,
+          );
+          assert(
+            firstBuffer >= 5.998,
+            "First play requires six contiguous seconds",
+          );
           assert(page.url() === permalink, "Reload must keep the private link");
           // A history notification alone does not mean the fragment changed.
           await page.evaluate(() => {
@@ -991,6 +1080,7 @@ async function main() {
           await page.locator(".center").waitFor();
           await page.getByRole("button", { name: "Return to live" }).click();
           await page.getByRole("button", { name: "Pause" }).waitFor();
+          if (round === 0) await checkStallRecovery(page);
           if (process.env.REDISTRIBUTION)
             await verifyRedistribution(page, origin, invitation, round === 1);
           const sample = () =>

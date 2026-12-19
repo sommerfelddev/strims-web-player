@@ -1,6 +1,8 @@
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { SharingAdvice } from "./SharingAdvice";
 import type { StatsReader } from "./streaming/engine";
+import { livePosition } from "./streaming/timing";
+import { timeRanges } from "../.build/strims/src/lib/media/ranges";
 
 const icons = {
   Play: "M6 4v16l14-8z",
@@ -130,9 +132,9 @@ export function PlayerControls({
   }
 
   function live() {
-    const ranges = video.buffered;
-    if (ranges.length)
-      video.currentTime = Math.max(0, ranges.end(ranges.length - 1) - 0.5);
+    const position = livePosition(timeRanges(video.buffered));
+    if (position === undefined) return;
+    video.currentTime = position;
     void video.play().catch(() => undefined);
   }
 
