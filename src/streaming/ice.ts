@@ -148,6 +148,15 @@ export class IceDiagnostics {
     ).length;
   }
 
+  get missingCandidates() {
+    // Reuse the same check without requesting detailed RTC stats.
+    if (!this.live.size) return noLocalCandidates(this.ended);
+    if (this.connected) return false;
+    return noLocalCandidates(
+      [...this.live].map(([pc, gathering]) => summary(pc, gathering)),
+    );
+  }
+
   async read() {
     const live = await Promise.all(
       [...this.live].map(([pc, gathering]) => snapshot(pc, gathering)),

@@ -9,6 +9,8 @@ const icons = {
   Fullscreen: "M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5",
   "Exit fullscreen": "M9 4v5H4m16 0h-5V4m0 16v-5h5M4 15h5v5",
   "More options": "M5 12h.1m6.9 0h.1m6.9 0h.1",
+  "Peer sharing unavailable":
+    "M10.3 4a2 2 0 0 1 3.4 0l8 14a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3z M12 9v4m0 4h.01",
   Disconnect: "M6 6l12 12M6 18 18 6",
 };
 
@@ -71,15 +73,23 @@ export function PlayerControls({
   const [idle, setIdle] = useState(false);
   const [options, setOptions] = useState(false);
   const [directPeers, setDirectPeers] = useState<bigint>();
+  const [sharingUnavailable, setSharingUnavailable] = useState(false);
+  const sharingHelp = useRef<HTMLDialogElement>(null);
   const hideTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => {
     let active = true;
+    let warned = false;
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
       const stats = await getStats().catch(() => undefined);
       if (!active) return;
       setDirectPeers(stats?.directSwarmPeers);
+      setSharingUnavailable(!!stats?.missingCandidates);
+      if (stats?.missingCandidates && !warned) {
+        warned = true;
+        wake();
+      }
       timer = setTimeout(refresh, 3000);
     }
     void refresh();
@@ -129,6 +139,9 @@ export function PlayerControls({
     video.addEventListener("playing", updatePlayback, opts);
     video.addEventListener("pause", updatePlayback, opts);
     video.addEventListener("volumechange", updateSound, opts);
+    // Native dialog close events do not bubble. Restore the controls even
+    // when the viewer spent longer than the idle timeout in the dialog.
+    document.addEventListener("close", wake, { ...opts, capture: true });
     document.addEventListener(
       "fullscreenchange",
       () => {
@@ -189,12 +202,21 @@ export function PlayerControls({
         }}
       />
       <div className="controls" onClick={wake}>
-        {directPeers !== undefined && (
-          <span className="peer-count">
-            {directPeers.toLocaleString()} direct{" "}
-            {directPeers === 1n ? "peer" : "peers"}
-          </span>
-        )}
+        <div className="peer-status">
+          {sharingUnavailable && (
+            <IconButton
+              label="Peer sharing unavailable"
+              className="peer-warning"
+              onClick={() => sharingHelp.current.showModal()}
+            />
+          )}
+          {directPeers !== undefined && (
+            <span className="peer-count">
+              {directPeers.toLocaleString()} direct{" "}
+              {directPeers === 1n ? "peer" : "peers"}
+            </span>
+          )}
+        </div>
         {muted && !changedSound && !options && (
           <button className="sound" onClick={toggleSound}>
             Enable sound
@@ -280,6 +302,29 @@ export function PlayerControls({
           </div>
         )}
       </div>
+      <dialog ref={sharingHelp} aria-labelledby="sharing-title">
+        <h2 id="sharing-title">Help share the stream</h2>
+        <p>
+          You can keep watching. Your browser found no address for direct
+          connections to other viewers.
+        </p>
+        <p>
+          Please help other viewers if you can. The player shares video
+          automatically when needed. This uses upload bandwidth and lets peers
+          see your public IP address.
+        </p>
+        <h3>How to enable sharing</h3>
+        <p>
+          Check your WebRTC, VPN or proxy settings. In Vanadium or Ungoogled
+          Chromium, try <strong>Default public interface only</strong> under{" "}
+          <strong>WebRTC IP handling policy</strong>. This setting affects other
+          sites too.
+        </p>
+        <p>After a change, restart the browser and reopen the stream.</p>
+        <form method="dialog">
+          <button>Close</button>
+        </form>
+      </dialog>
     </div>
   );
 }

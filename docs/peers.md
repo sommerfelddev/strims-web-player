@@ -6,6 +6,8 @@ Open **Diagnostics** while connecting, or select **More options → Diagnostics*
 
 Expand **Connection details** for ICE states and per-peer video counters. The panel keeps the last four closed connections for this viewing session. Disconnect clears the data.
 
+An amber warning beside the peer count means the browser finished gathering with no local ICE candidates. Select it for help. The player uses existing connection attempts for this check. It cannot identify a specific browser setting, VPN or proxy. A viewer with no other peers will not see a warning from the peer count alone.
+
 ## Test with two physical devices
 
 Use an authorized live stream. For a conclusive test, use a network with one WebSocket broadcaster and only two viewers. Check that the invitation permits both viewers to join at the same time.

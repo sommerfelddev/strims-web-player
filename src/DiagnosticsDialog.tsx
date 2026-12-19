@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import type { PlaybackStats, StatsReader } from "./streaming/engine";
-import { noLocalCandidates } from "./streaming/ice";
 
 function bitrate(bits?: number) {
   if (bits == null) return "—";
@@ -17,7 +16,7 @@ function Diagnostics({ stats }: { stats: PlaybackStats }) {
       {stats.playbackError ? (
         <strong className="issue">The browser could not play the video.</strong>
       ) : (
-        noLocalCandidates(stats.ice ?? []) && (
+        stats.missingCandidates && (
           <strong className="issue">
             Direct connections unavailable. Check your browser’s WebRTC, VPN or
             proxy settings.

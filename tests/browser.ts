@@ -219,7 +219,10 @@ async function readCounters(page: Page) {
   const counters = (await page.locator("output span").allTextContents()).join(
     " · ",
   );
+  // The dialog can outlast the playback controls' idle timeout.
+  await page.locator(".overlay.idle").waitFor({ state: "attached" });
   await page.getByRole("button", { name: "Close" }).click();
+  await page.locator(".overlay:not(.idle)").waitFor({ state: "attached" });
   return counters;
 }
 
@@ -544,6 +547,25 @@ async function verifyRestrictedIce(origin: string, invitation: string) {
     await page.waitForFunction(
       () => document.querySelector("video")!.videoWidth > 0,
     );
+    const warning = page.getByRole("button", {
+      name: "Peer sharing unavailable",
+    });
+    await warning.waitFor({ timeout: 45000 });
+    await page.setViewportSize({ width: 320, height: 640 });
+    await checkControls(page);
+    await page.locator(".surface").hover();
+    await warning.click();
+    const help = page.getByRole("dialog", { name: "Help share the stream" });
+    await help.waitFor();
+    const advice = await help.innerText();
+    assert.match(advice, /Default public interface only/);
+    assert.match(advice, /public IP address/);
+    assert.doesNotMatch(advice, /strims[12]\.|https?:|wss:|a=candidate:/);
+    assert(await help.evaluate((el) => el.scrollWidth <= el.clientWidth));
+    await help.getByRole("button", { name: "Close" }).click();
+    await help.waitFor({ state: "hidden" });
+    assert(await page.evaluate(() => !document.querySelector("video")!.paused));
+    await page.setViewportSize({ width: 1280, height: 720 });
     await openDiagnostics(page);
     const output = page.locator("output");
     await output.getByText(/Direct connections unavailable/).waitFor({
@@ -629,6 +651,7 @@ async function verifyRedistribution(
           .replaceAll("\n", " "),
       );
       assert.match(panel, /ICE state:\s*(connected|completed)/);
+      assert.equal(await page.locator(".peer-warning").count(), 0);
       assert.doesNotMatch(panel, /Direct connections unavailable/);
       assert.match(
         panel,

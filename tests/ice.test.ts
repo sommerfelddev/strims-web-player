@@ -24,6 +24,28 @@ test("diagnostics show candidate types without addresses or unknown tokens", () 
   assert.equal(candidateTypes(""), "none");
 });
 
+test("warn only after empty local gathering and clear the warning on recovery", () => {
+  const ice = new IceDiagnostics();
+  assert.equal(ice.missingCandidates, false);
+  const pc = {
+    iceGatheringState: "gathering",
+    iceConnectionState: "new",
+    connectionState: "new",
+    localDescription: { sdp: "v=0" },
+  };
+  ice.track(pc as RTCPeerConnection, true);
+  assert.equal(ice.missingCandidates, false);
+  pc.iceGatheringState = "complete";
+  assert.equal(ice.missingCandidates, true);
+  ice.track(pc as RTCPeerConnection, false);
+  assert.equal(ice.missingCandidates, true);
+  const healthy = { ...pc, localDescription: { sdp } } as RTCPeerConnection;
+  ice.track(healthy, true);
+  assert.equal(ice.missingCandidates, false);
+  ice.track(healthy, false);
+  assert.equal(ice.missingCandidates, false);
+});
+
 test("identify empty gathering separately from missing descriptions and early close", async () => {
   const ice = new IceDiagnostics();
   const pc = {

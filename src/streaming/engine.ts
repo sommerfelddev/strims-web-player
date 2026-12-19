@@ -28,6 +28,7 @@ export interface PlaybackStats {
   stun: boolean;
   transfers?: ReturnType<typeof mediaTransfers>;
   peers: number;
+  missingCandidates: boolean;
   directSwarmPeers?: bigint;
   media?: ReturnType<MediaDiagnostics["read"]>;
   playbackError?: boolean;
@@ -117,6 +118,7 @@ export async function playStream(
     );
     return {
       peers: ice.connected,
+      missingCandidates: ice.missingCandidates,
       stun: !!invitation.stun,
       ice: details ? await ice.read() : undefined,
       transfers:

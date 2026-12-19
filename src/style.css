@@ -323,16 +323,43 @@ video {
   top: var(--top);
   right: var(--right);
 }
-.peer-count {
+.peer-status {
   position: absolute;
-  top: calc(var(--top) + 10px);
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 4px;
+  top: var(--top);
   right: calc(var(--right) + 50px);
+}
+.controls .peer-warning {
+  color: #ffce80;
+  background: #101113e8;
+}
+.peer-count {
   padding: 0.2rem 0.65rem;
   background: #101113e8;
   border-radius: 2rem;
   font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+.overlay dialog {
+  user-select: text;
+}
+.overlay dialog h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+@container (width < 360px) {
+  .peer-status:has(.peer-warning) .peer-count {
+    padding-inline: 0.4rem;
+    font-size: 0.7rem;
+  }
+  .controls:has(.peer-warning) .sound {
+    padding-inline: 0.6rem;
+    font-size: 0.8rem;
+  }
 }
 .overlay .sound {
   top: var(--top);
