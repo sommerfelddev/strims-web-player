@@ -347,6 +347,10 @@ video {
 .overlay dialog {
   user-select: text;
 }
+.overlay dialog code {
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
 .overlay dialog h3 {
   margin: 0;
   font-size: 1rem;

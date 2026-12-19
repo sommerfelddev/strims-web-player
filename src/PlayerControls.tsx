@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { SharingAdvice } from "./SharingAdvice";
 import type { StatsReader } from "./streaming/engine";
 
 const icons = {
@@ -314,13 +315,11 @@ export function PlayerControls({
           see your public IP address.
         </p>
         <h3>How to enable sharing</h3>
+        <SharingAdvice userAgent={navigator.userAgent} />
         <p>
-          Check your WebRTC, VPN or proxy settings. In Vanadium or Ungoogled
-          Chromium, try <strong>Default public interface only</strong> under{" "}
-          <strong>WebRTC IP handling policy</strong>. This setting affects other
-          sites too.
+          These changes can affect other sites. Restart the browser after a
+          change and reopen the stream.
         </p>
-        <p>After a change, restart the browser and reopen the stream.</p>
         <form method="dialog">
           <button>Close</button>
         </form>

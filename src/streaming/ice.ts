@@ -89,7 +89,8 @@ export function noLocalCandidates(attempts: IceSnapshot[]) {
     recent.every(
       (pc) =>
         pc.gathering === "complete" &&
-        pc.ice === "new" &&
+        // Firefox can enter checking or failed with no local candidates.
+        (pc.ice === "new" || pc.ice === "checking" || pc.ice === "failed") &&
         pc.local === "none" &&
         pc.candidateEvents === 0,
     )

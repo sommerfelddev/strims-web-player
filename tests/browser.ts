@@ -559,6 +559,8 @@ async function verifyRestrictedIce(origin: string, invitation: string) {
     await help.waitFor();
     const advice = await help.innerText();
     assert.match(advice, /Default public interface only/);
+    assert.match(advice, /chrome:\/\/flags\/#webrtc-ip-handling-policy/);
+    assert.doesNotMatch(advice, /Vanadium|about:config/);
     assert.match(advice, /public IP address/);
     assert.doesNotMatch(advice, /strims[12]\.|https?:|wss:|a=candidate:/);
     assert(await help.evaluate((el) => el.scrollWidth <= el.clientWidth));

@@ -46,6 +46,23 @@ test("warn only after empty local gathering and clear the warning on recovery", 
   assert.equal(ice.missingCandidates, false);
 });
 
+test("recognize empty gathering in Firefox before and after the connection fails", () => {
+  for (const state of ["checking", "failed"]) {
+    const ice = new IceDiagnostics();
+    const pc = {
+      iceGatheringState: "complete",
+      iceConnectionState: state,
+      connectionState: state === "checking" ? "connecting" : "failed",
+      localDescription: { sdp: "v=0" },
+      remoteDescription: { sdp },
+    } as RTCPeerConnection;
+    ice.track(pc, true);
+    assert.equal(ice.missingCandidates, true);
+    ice.track(pc, false);
+    assert.equal(ice.missingCandidates, true);
+  }
+});
+
 test("identify empty gathering separately from missing descriptions and early close", async () => {
   const ice = new IceDiagnostics();
   const pc = {
@@ -137,6 +154,7 @@ test("retain a bounded local summary when a failed ICE connection disappears", a
   }
   const snapshots = await ice.read();
   assert.equal(snapshots.length, 4);
+  assert.equal(ice.missingCandidates, false);
   assert.equal(snapshots[0].ice, "failed");
   assert.deepEqual(snapshots[0].errors, [701]);
   assert.doesNotMatch(
