@@ -93,6 +93,8 @@ function App() {
   const [aspect, setAspect] = useState(16 / 9);
   const [canRetry, setCanRetry] = useState(false);
   const control = useRef<AbortController>(null);
+  // The control bar remounts on reconnect, but the viewing session continues.
+  const sharingHelpShown = useRef(false);
   const wakeRetry = useRef<() => void>(null);
   const video = useRef<HTMLVideoElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -102,6 +104,7 @@ function App() {
   function stopSession() {
     control.current?.abort();
     control.current = null;
+    sharingHelpShown.current = false;
     wakeRetry.current = null;
     setGetStats(null);
     setReady(false);
@@ -386,6 +389,7 @@ function App() {
               video={video.current}
               stage={stage.current}
               getStats={getStats}
+              sharingHelpShown={sharingHelpShown}
               diagnostics={() => setDiagnostics(true)}
               disconnect={disconnect}
               about={() => about.current.showModal()}

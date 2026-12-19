@@ -6,7 +6,7 @@ Open **Diagnostics** while connecting, or select **More options → Diagnostics*
 
 Expand **Connection details** for ICE states and per-peer video counters. The panel keeps the last four closed connections for this viewing session. Disconnect clears the data.
 
-An amber warning beside the peer count means the browser finished gathering with no local ICE candidates. Select it for help. The player uses existing connection attempts for this check. It cannot identify a specific browser setting, VPN or proxy. A viewer with no other peers will not see a warning from the peer count alone.
+If the browser finishes gathering with no local ICE candidates, the player opens **Help share the stream** once per viewing session. Playback continues. After you close the dialog, select the amber warning beside the peer count to reopen it. Automatic retries do not reset the warning. The player uses existing connection attempts for this check. It cannot identify a specific browser setting, VPN or proxy. A viewer with no other peers will not see a warning from the peer count alone.
 
 The player uses the browser's user-agent string locally to select instructions. Firefox and LibreWolf can report ICE failure immediately after empty gathering. The warning also covers this case. Vanadium can identify itself as Chrome on Android, so Android Chromium users see both sets of instructions. Browser settings can affect all sites. Keep any proxy or privacy controls you need.
 

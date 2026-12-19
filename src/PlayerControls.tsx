@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { SharingAdvice } from "./SharingAdvice";
 import type { StatsReader } from "./streaming/engine";
 
@@ -53,6 +53,7 @@ interface Props {
   video: HTMLVideoElement;
   stage: HTMLDivElement;
   getStats: StatsReader;
+  sharingHelpShown: RefObject<boolean>;
   diagnostics: () => void;
   disconnect: () => void;
   about: () => void;
@@ -62,6 +63,7 @@ export function PlayerControls({
   video,
   stage,
   getStats,
+  sharingHelpShown,
   diagnostics,
   disconnect,
   about,
@@ -78,19 +80,27 @@ export function PlayerControls({
   const sharingHelp = useRef<HTMLDialogElement>(null);
   const hideTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
+  function showSharingHelp() {
+    sharingHelp.current.showModal();
+    sharingHelpShown.current = true;
+    setOptions(false);
+  }
+
   useEffect(() => {
     let active = true;
-    let warned = false;
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
       const stats = await getStats().catch(() => undefined);
       if (!active) return;
       setDirectPeers(stats?.directSwarmPeers);
       setSharingUnavailable(!!stats?.missingCandidates);
-      if (stats?.missingCandidates && !warned) {
-        warned = true;
-        wake();
-      }
+      if (
+        stats?.missingCandidates &&
+        !sharingHelpShown.current &&
+        !document.hidden &&
+        !document.querySelector("dialog[open]")
+      )
+        showSharingHelp();
       timer = setTimeout(refresh, 3000);
     }
     void refresh();
@@ -98,7 +108,7 @@ export function PlayerControls({
       active = false;
       clearTimeout(timer);
     };
-  }, [getStats]);
+  }, [getStats, sharingHelpShown]);
 
   function wake() {
     clearTimeout(hideTimer.current);
@@ -208,7 +218,7 @@ export function PlayerControls({
             <IconButton
               label="Peer sharing unavailable"
               className="peer-warning"
-              onClick={() => sharingHelp.current.showModal()}
+              onClick={showSharingHelp}
             />
           )}
           {directPeers !== undefined && (

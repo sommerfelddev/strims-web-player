@@ -547,16 +547,9 @@ async function verifyRestrictedIce(origin: string, invitation: string) {
     await page.waitForFunction(
       () => document.querySelector("video")!.videoWidth > 0,
     );
-    const warning = page.getByRole("button", {
-      name: "Peer sharing unavailable",
-    });
-    await warning.waitFor({ timeout: 45000 });
     await page.setViewportSize({ width: 320, height: 640 });
-    await checkControls(page);
-    await page.locator(".surface").hover();
-    await warning.click();
     const help = page.getByRole("dialog", { name: "Help share the stream" });
-    await help.waitFor();
+    await help.waitFor({ timeout: 45000 });
     const advice = await help.innerText();
     assert.match(advice, /Default public interface only/);
     assert.match(advice, /chrome:\/\/flags\/#webrtc-ip-handling-policy/);
@@ -565,6 +558,17 @@ async function verifyRestrictedIce(origin: string, invitation: string) {
     assert.doesNotMatch(advice, /strims[12]\.|https?:|wss:|a=candidate:/);
     assert(await help.evaluate((el) => el.scrollWidth <= el.clientWidth));
     await help.getByRole("button", { name: "Close" }).click();
+    await help.waitFor({ state: "hidden" });
+    // Let another peer poll run while the policy is still in effect.
+    await page.waitForTimeout(3500);
+    assert.equal(await help.isVisible(), false);
+    await page.locator(".surface").hover();
+    await checkControls(page);
+    await page
+      .getByRole("button", { name: "Peer sharing unavailable" })
+      .click();
+    await help.waitFor();
+    await page.keyboard.press("Escape");
     await help.waitFor({ state: "hidden" });
     assert(await page.evaluate(() => !document.querySelector("video")!.paused));
     await page.setViewportSize({ width: 1280, height: 720 });
