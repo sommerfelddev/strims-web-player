@@ -58,7 +58,7 @@ Extract `release/strims-player.tar.gz` into an HTTPS document root or a subdirec
 
 Use HTTPS for the page and WSS for bootstrap. Keep the HTML cache short. Cache files with hashed names for up to one year. To roll back, restore a previous complete archive. Keep the source archive with the site. Cloudflare allows up to 25 MiB per asset. [Pages limits](https://developers.cloudflare.com/pages/platform/limits/) and [Workers limits](https://developers.cloudflare.com/workers/platform/limits/).
 
-The [deployment guide](docs/deployment.md) covers Cloudflare Pages, GitHub Actions, a subdomain on a Namecheap domain, fallback servers and rollback. Uploads from Actions are off by default. After activation, a successful push to `main` deploys the same archive to preview and production. Version tags such as `v1.2.3` publish the archive and checksum as a GitHub Release.
+Uploads from GitHub Actions are off by default. After activation, a successful push to `main` deploys the same archive to preview and production. Actions checks the files and HTTPS headers at both URLs. Version tags such as `v1.2.3` publish the archive and checksum as a GitHub Release.
 
 Run `just test-hosting` after `just release` to check the archive on three local HTTPS servers. Use `just verify-deployment https://player.example.com/` to compare a live host with the release in `dist/`. Use the site URL without an invitation.
 
