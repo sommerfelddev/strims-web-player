@@ -12,7 +12,12 @@ import { createServer } from "node:https";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
-import { chromium, type Browser, type Page } from "playwright-core";
+import {
+  chromium,
+  type Browser,
+  type Dialog,
+  type Page,
+} from "playwright-core";
 import base32Decode from "base32-decode";
 import UPNG from "upng-js";
 import {
@@ -427,28 +432,6 @@ async function verifyMobile(url: string) {
   }
 }
 
-async function confirmStun(
-  page: Page,
-  navigate: () => Promise<unknown>,
-  accept: boolean,
-) {
-  const prompt = page
-    .waitForEvent("dialog", { timeout: 10000 })
-    .then(async (dialog) => {
-      const expected =
-        dialog.type() === "confirm" &&
-        dialog.message() ===
-          "Use stun:source.example.com:3478? This server and other peers can see your public IP address.";
-      if (expected && accept) await dialog.accept();
-      else await dialog.dismiss();
-      assert(
-        expected,
-        "Only the bootstrap hostname and STUN port may appear in the confirmation",
-      );
-    });
-  await Promise.all([prompt, navigate()]);
-}
-
 async function joinWithStun(
   page: Page,
   invitation: string,
@@ -462,19 +445,16 @@ async function joinWithStun(
   };
   await page.evaluate(configure, port);
   const input = page.getByLabel("Invitation code");
-  if (link) {
-    await confirmStun(page, () => page.goto(viewer + "#" + code), false);
-    await page.getByRole("alert").getByText("Connection cancelled.").waitFor();
-    assert(page.url() === viewer);
-    assert(
-      await page.evaluate(
-        () => !(window as any).workers.size && !(window as any).rtc.length,
-      ),
-    );
-    await confirmStun(page, () => page.goto(viewer + "#" + code), true);
-  } else {
+  let prompted = false;
+  const onDialog = async (dialog: Dialog) => {
+    prompted = true;
+    await dialog.accept();
+  };
+  page.on("dialog", onDialog);
+  if (link) await page.goto(viewer + "#" + code);
+  else {
     await input.fill(code);
-    await confirmStun(page, () => input.press("Enter"), true);
+    await input.press("Enter");
   }
   await page.locator(".stage").waitFor({ state: "visible", timeout: 90000 });
   if (!link) {
@@ -482,9 +462,11 @@ async function joinWithStun(
       if (location.hash.startsWith("#strims2."))
         (window as any).stunPort = port;
     }, port);
-    await confirmStun(page, () => page.reload(), true);
+    await page.reload();
     await page.locator(".stage").waitFor({ state: "visible", timeout: 90000 });
   }
+  page.off("dialog", onDialog);
+  assert.equal(prompted, false, "Version 2 must start without a prompt");
   assert(
     page.url() === viewer + "#" + code,
     "Version 2 must retain its prefix on reload",

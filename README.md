@@ -4,7 +4,7 @@ P2P Livestream Web Player is a static website for viewing private Strims livestr
 
 Paste a `strims1.` or `strims2.` invitation from a compatible broadcaster to start watching. See the [integration notes](docs/integration.md) for the binary format and the checks the viewer applies.
 
-After you submit a valid code, the address bar shows a private link such as `https://player.example.com/#strims1.<invitation>`. Copy the address to share it privately. Opening the link or refreshing the page starts a fresh session. Version 2 asks for confirmation each time.
+After you submit a valid code, the address bar shows a private link such as `https://player.example.com/#strims1.<invitation>`. Copy the address to share it privately. Opening the link or refreshing the page starts a fresh session.
 
 **Anyone with the link can use the invitation.** The browser can retain it in history. Select **Disconnect** or **Cancel** to remove the invitation from the current URL. Refresh then opens the empty invitation screen.
 
@@ -12,7 +12,7 @@ The player tries to start with sound. If the browser allows only muted playback,
 
 Tap the video to show or hide controls. On a desktop, move the pointer to show controls and click the video to pause or resume. The **direct peers** count shows how many peers have a channel to your browser for the current stream. Select **Live** to return to the live stream. Open **More options** for diagnostics, picture-in-picture on supported browsers, and software information. Select **×** to disconnect.
 
-Version 1 uses no STUN server. Version 2 asks to use the bootstrap host for STUN on UDP port 3478. That server and peers can see your public IP address. Only continue if you trust the host. See [Check direct video transfer](docs/peers.md) for a two-device test and help with ICE failures.
+Version 1 uses no STUN server. Version 2 uses the bootstrap host for STUN on UDP port 3478. That server and peers can see your public IP address. Open invitations only from trusted sources. See [Check direct video transfer](docs/peers.md) for a two-device test and help with ICE failures.
 
 ## Install the player
 

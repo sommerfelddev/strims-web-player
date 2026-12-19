@@ -196,13 +196,6 @@ function App() {
       const invitation = adapter.parse(invitationCode);
       await adapter.validate(invitation);
       if (!current()) return;
-      if (
-        invitation.stun &&
-        !window.confirm(
-          `Use ${invitation.stun}? This server and other peers can see your public IP address.`,
-        )
-      )
-        throw new Error("Connection cancelled.");
       try {
         history.replaceState(
           { playerLink: true },

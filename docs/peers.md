@@ -7,7 +7,7 @@ Open **Diagnostics** while connecting, or select **More options → Diagnostics*
 Use an authorized live stream. For a conclusive test, use a network with one WebSocket broadcaster and only two viewers. Check that the invitation permits both viewers to join at the same time.
 
 1. Run `just release` once. Use the same extracted site on both devices. For two computers, you can serve a copy on each computer with `python3 -m http.server 8080 --bind 127.0.0.1 --directory dist`. Open `http://127.0.0.1:8080/` on each computer. For phones, use a trusted HTTPS host. A LAN address over HTTP does not give a secure context.
-2. Connect both devices to the same LAN. Paste the same `strims2.` invitation into each player. Check the displayed host and confirm only if you trust it. Start playback. Open **Diagnostics** on both devices.
+2. Connect both devices to the same LAN. Paste the same `strims2.` invitation into each player. Select **Start watching**. Open **Diagnostics** on both devices.
 3. Check for one active WebRTC connection on each device. Match the ten-character **Connection** labels. Check for a connected or completed ICE state and a selected candidate pair. Ignore ended connections. The label comes from both temporary DTLS fingerprints. It identifies a connection for this test and does not authenticate a viewer.
 4. Find **WebRTC video** on both devices. The PPSPP channel numbers must reverse between the two panels. For example, `9 → 6` on A corresponds to `6 → 9` on B. The numbers are local to the session. They can repeat across different peers.
 5. Record the counters below twice, 30 seconds apart. Keep both players in the foreground. Repeat for the reverse direction. Discard a sample if the connection or channel changes.

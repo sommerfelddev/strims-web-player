@@ -2,7 +2,7 @@
 
 The viewer accepts `strims1.` and `strims2.` followed by the same unpadded base64url payload. Version 1 uses no STUN server. Version 2 requires exactly one WSS bootstrap endpoint. The adapter derives `stun:<hostname>:3478` from its DNS name. It discards the WSS port and path for STUN. The prefix has no signature. Changing it does not rotate or revoke the credentials.
 
-For version 2 the browser shows the derived address and asks for confirmation after local validation. The server and peers can see the public IP address. Cancelling removes the fragment and starts no workers or connections. Reload asks again. Automatic retries use the original decision within that session.
+Version 2 uses the derived STUN address automatically after local validation. The server and peers can see the viewer’s public IP address.
 
 The decoded payload starts with the 32-byte PPSPP swarm key. A complete Strims `Invitation` protobuf follows the key. Its supported version is 0. The viewer encodes the swarm key as an unpadded base32 identifier and matches it against the directory of the joined network.
 
@@ -12,7 +12,7 @@ The viewer limits input size, bootstrap count and peer count. It requires WSS an
 
 The session profile and invitation stay in browser memory. The app uses no account recovery, browser database, service worker, analytics or remote assets. The browser can retain information through its own logs, extensions, clipboard, or crash handling. The browser and network operator can see connection addresses. Peers can see the viewer’s public IP address.
 
-An invitation link uses a URL fragment such as `https://player.example.com/player/#strims1.<invitation>`. The browser sends the page request without the fragment. Pasting a code does not change the URL. After submission, local validation and any required confirmation, the viewer replaces the current history entry with the private link. It keeps the site path and query. The history state contains only a marker for navigation.
+An invitation link uses a URL fragment such as `https://player.example.com/player/#strims1.<invitation>`. The browser sends the page request without the fragment. Pasting a code does not change the URL. After submission and local validation, the viewer replaces the current history entry with the private link. It keeps the site path and query. The history state contains only a marker for navigation.
 
 Opening a link or refreshing the page starts a fresh session with the invitation in the fragment. Back and Forward navigation clear a restored invitation. Cancel, disconnect and fatal errors remove the fragment from the current entry. The browser may keep other copies in history, synced tabs or bookmarks. Anyone with the link can use the invitation until it expires or the broadcaster denies access.
 
