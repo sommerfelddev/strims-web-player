@@ -24,8 +24,12 @@ tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -C "$source_dir" 
   gzip -n > "$out/source.tar.gz"
 python3 - "$out" <<'PY'
 from pathlib import Path
+import re
 import sys
 for p in Path(sys.argv[1]).iterdir():
     if p.is_file() and p.stat().st_size > 25 * 1024 * 1024:
         sys.exit(f"Cloudflare asset limit exceeded: {p.name}")
+    if p.suffix in {".html", ".js", ".css", ".svg", ".webmanifest"}:
+        if re.search(rb"\bgithub\.com\b", p.read_bytes(), re.IGNORECASE):
+            sys.exit(f"Unexpected GitHub reference in {p.name}")
 PY

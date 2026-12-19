@@ -3,7 +3,6 @@ import { execFileSync } from "node:child_process";
 import { createHash, X509Certificate } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { chromium } from "playwright-core";
 
 const types = {
   js: ["application/javascript", "text/javascript"],
@@ -95,6 +94,12 @@ async function verify() {
   });
   assert.equal(missing.status, 404, "Missing files must return HTTP 404");
 
+  if (process.argv[3] === "--http-only") {
+    console.log("Verified static files, HTTPS and headers at", url.href);
+    return;
+  }
+
+  const { chromium } = await import("playwright-core");
   const args: string[] = [];
   if (url.hostname === "127.0.0.1" && process.env.LOCAL_TLS_TEST === "1") {
     // Trust only the temporary test server key in Chromium.

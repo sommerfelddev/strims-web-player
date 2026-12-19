@@ -470,14 +470,6 @@ async function verifyRedistribution(
 
 async function main() {
   const files = new Set(readdirSync("dist"));
-  for (const file of files) {
-    if (!/\.(html|js|css|svg|webmanifest)$/.test(file)) continue;
-    assert.doesNotMatch(
-      readFileSync(join("dist", file), "utf8"),
-      /\bgithub\.com\b/i,
-      `Unexpected GitHub reference in ${file}`,
-    );
-  }
   const temp = mkdtempSync(join(tmpdir(), "strims-browser-"));
   execFileSync(
     "openssl",

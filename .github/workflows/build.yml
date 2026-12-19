@@ -27,14 +27,11 @@ jobs:
           path: |
             .build/cargo
             .build/target
-          key: strims-build-${{ runner.arch }}-${{ hashFiles('flake.lock', 'upstream/strims/Cargo.lock', 'upstream/patches/viewer.patch') }}
-      - run: nix develop --command just setup
-      - run: nix develop --command just check
-      - run: nix develop --command just test
-      - run: nix develop --command just release
-      - run: nix develop --command just test-browser
-      - run: nix develop --command just test-hosting
-      - run: nix develop --command just test-redistribution
+          key: strims-wasm-${{ runner.arch }}-${{ hashFiles('flake.lock', 'upstream/strims/Cargo.lock', 'upstream/patches/viewer.patch') }}
+      - name: Check types, lint, run unit tests and build the release
+        run: nix develop .#ci --command just setup check test release
+      - name: Check the release checksum and static files
+        run: nix develop .#ci --command python3 scripts/unpack.py release "$RUNNER_TEMP/checked-site"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: strims-player
@@ -100,10 +97,8 @@ jobs:
           echo "PAGES_COMMIT_SHA=$sha" >> "$GITHUB_ENV"
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
             --dir release --pattern strims-player.tar.gz --pattern SHA256SUMS
-      - name: Prepare the deployment tools and check the archive
-        run: |
-          nix develop .#deploy --command bash -ec 'cd tests && corepack pnpm install --frozen-lockfile'
-          nix develop .#deploy --command python3 scripts/unpack.py release dist
+      - name: Verify and extract the release
+        run: nix develop .#deploy --command python3 scripts/unpack.py release dist
       - name: Upload preview
         id: preview
         env:

@@ -36,6 +36,11 @@ just setup
 just check
 just test
 just release
+```
+
+GitHub Actions runs these steps in the smaller CI shell with `nix develop .#ci --command just setup check test release`. It also checks the release archive and checksum. Browser and live playback tests run locally. Use the default development shell for these checks.
+
+```sh
 just test-browser
 just test-hosting
 just test-integration
