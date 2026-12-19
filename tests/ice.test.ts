@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   IceDiagnostics,
   candidateTypes,
+  noLocalCandidates,
   selectedPair,
 } from "../src/streaming/ice";
 
@@ -21,6 +22,55 @@ const sdp = [
 test("diagnostics show candidate types without addresses or unknown tokens", () => {
   assert.equal(candidateTypes(sdp), "host (mDNS), srflx");
   assert.equal(candidateTypes(""), "none");
+});
+
+test("identify empty gathering separately from missing descriptions and early close", async () => {
+  const ice = new IceDiagnostics();
+  const pc = {
+    iceGatheringState: "complete",
+    iceConnectionState: "new",
+    connectionState: "new",
+    localDescription: { sdp: "v=0" },
+    remoteDescription: { sdp },
+  } as RTCPeerConnection;
+  assert.equal(noLocalCandidates([]), false);
+  ice.track(pc, true);
+  pc.onicecandidate.call(pc, { candidate: null } as RTCPeerConnectionIceEvent);
+  ice.track(pc, false);
+  const [ended] = await ice.read();
+  assert.equal(pc.onicecandidate, null);
+  assert.equal(ended.remote, "host (mDNS), srflx");
+  assert.equal(noLocalCandidates([ended]), true);
+  assert.equal(
+    noLocalCandidates([{ ...ended, gathering: "gathering" }]),
+    false,
+  );
+  assert.equal(noLocalCandidates([{ ...ended, local: "host" }, ended]), false);
+
+  const pending = { ...pc, localDescription: null, remoteDescription: null };
+  ice.track(pending as RTCPeerConnection, true);
+  const attempts = await ice.read();
+  assert.equal(attempts[0].remote, "no description");
+  assert.equal(noLocalCandidates(attempts), false);
+});
+
+test("do not diagnose empty gathering if a browser reported a candidate outside SDP", async () => {
+  const ice = new IceDiagnostics();
+  const pc = {
+    iceGatheringState: "complete",
+    iceConnectionState: "new",
+    connectionState: "new",
+    localDescription: { sdp: "v=0" },
+  } as RTCPeerConnection;
+  ice.track(pc, true);
+  pc.onicecandidate.call(pc, {
+    candidate: { candidate: "candidate:1 1 udp 100 secret.local 123 typ host" },
+  } as RTCPeerConnectionIceEvent);
+  ice.track(pc, false);
+  const snapshots = await ice.read();
+  assert.equal(snapshots[0].candidateEvents, 1);
+  assert.equal(noLocalCandidates(snapshots), false);
+  assert.doesNotMatch(JSON.stringify(snapshots), /secret/);
 });
 
 test("only report a selected pair and never infer it from traffic", () => {

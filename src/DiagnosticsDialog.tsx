@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { PlaybackStats, StatsReader } from "./streaming/engine";
+import { noLocalCandidates } from "./streaming/ice";
 
 function Diagnostics({ stats }: { stats: PlaybackStats }) {
   const values = [
@@ -21,6 +22,12 @@ function Diagnostics({ stats }: { stats: PlaybackStats }) {
               {label}: <b>{String(value)}</b>
             </span>
           ),
+      )}
+      {noLocalCandidates(stats.ice ?? []) && (
+        <strong>
+          The browser found no local ICE candidates. Check your WebRTC policy,
+          VPN or proxy settings. Direct peer connections need a local candidate.
+        </strong>
       )}
       {stats.ice?.map((pc, index) => (
         <section key={index}>
@@ -45,6 +52,11 @@ function Diagnostics({ stats }: { stats: PlaybackStats }) {
           <span>
             Local candidates: <b>{pc.local}</b>
           </span>
+          {pc.local === "none" && (
+            <span>
+              Local candidate events: <b>{pc.candidateEvents}</b>
+            </span>
+          )}
           <span>
             Remote candidates: <b>{pc.remote}</b>
           </span>

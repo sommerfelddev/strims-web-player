@@ -47,14 +47,28 @@ async function connectionLabel(pc: RTCPeerConnection) {
   ).join("");
 }
 
-function summary(pc: RTCPeerConnection, errors: Set<number>) {
+interface Gathering {
+  errors: Set<number>;
+  candidateEvents: number;
+}
+
+function summary(
+  pc: RTCPeerConnection,
+  { errors, candidateEvents }: Gathering,
+) {
+  const { localDescription, remoteDescription } = pc;
   return {
     errors: [...errors],
+    candidateEvents,
     gathering: pc.iceGatheringState,
     ice: pc.iceConnectionState,
     state: pc.connectionState,
-    local: candidateTypes(pc.localDescription?.sdp),
-    remote: candidateTypes(pc.remoteDescription?.sdp),
+    local: localDescription
+      ? candidateTypes(localDescription.sdp)
+      : "no description",
+    remote: remoteDescription
+      ? candidateTypes(remoteDescription.sdp)
+      : "no description",
   };
 }
 
@@ -66,8 +80,24 @@ export interface IceSnapshot extends ReturnType<typeof summary> {
   ended?: boolean;
 }
 
-async function snapshot(pc: RTCPeerConnection, errors: Set<number>) {
-  const result: IceSnapshot = summary(pc, errors);
+export function noLocalCandidates(attempts: IceSnapshot[]) {
+  // Closed attempts are newest first. A new attempt supersedes old failures.
+  const live = attempts.filter((pc) => !pc.ended);
+  const recent = live.length ? live : attempts.slice(0, 1);
+  return (
+    recent.length > 0 &&
+    recent.every(
+      (pc) =>
+        pc.gathering === "complete" &&
+        pc.ice === "new" &&
+        pc.local === "none" &&
+        pc.candidateEvents === 0,
+    )
+  );
+}
+
+async function snapshot(pc: RTCPeerConnection, gathering: Gathering) {
+  const result: IceSnapshot = summary(pc, gathering);
   try {
     const report = await pc.getStats();
     result.selected = selectedPair(report);
@@ -84,24 +114,30 @@ async function snapshot(pc: RTCPeerConnection, errors: Set<number>) {
 }
 
 export class IceDiagnostics {
-  private live = new Map<RTCPeerConnection, Set<number>>();
+  private live = new Map<RTCPeerConnection, Gathering>();
   private ended: IceSnapshot[] = [];
 
   track = (pc: RTCPeerConnection, active: boolean) => {
     if (active) {
       const errors = new Set<number>();
-      this.live.set(pc, errors);
+      const gathering = { errors, candidateEvents: 0 };
+      this.live.set(pc, gathering);
+      // Check the browser events independently of the session description.
+      pc.onicecandidate = ({ candidate }) => {
+        if (candidate?.candidate) gathering.candidateEvents++;
+      };
       // The URL and the browser's error text can contain addresses.
       pc.onicecandidateerror = (event) => {
         if (event.errorCode && errors.size < 4) errors.add(event.errorCode);
       };
       return;
     }
-    const errors = this.live.get(pc);
-    if (errors) {
+    const gathering = this.live.get(pc);
+    if (gathering) {
+      pc.onicecandidate = null;
       pc.onicecandidateerror = null;
       this.live.delete(pc);
-      this.ended.unshift({ ...summary(pc, errors), ended: true });
+      this.ended.unshift({ ...summary(pc, gathering), ended: true });
       this.ended.length = Math.min(this.ended.length, 4);
     }
   };
@@ -114,7 +150,7 @@ export class IceDiagnostics {
 
   async read() {
     const live = await Promise.all(
-      [...this.live].map(([pc, errors]) => snapshot(pc, errors)),
+      [...this.live].map(([pc, gathering]) => snapshot(pc, gathering)),
     );
     return live.concat(this.ended);
   }

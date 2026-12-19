@@ -32,6 +32,8 @@ Share only the browser versions, network arrangement, STUN on or off, candidate 
 | Observation | Interpretation and check |
 | --- | --- |
 | No connection entry | Check membership and peer discovery first. |
+| Gathering complete, ICE new, local candidates none, zero local candidate events | The browser reported no local candidate. Check the browser's WebRTC policy, extensions, VPN and proxy settings. A remote candidate alone cannot form a pair. |
+| Remote candidates show `no description` | The browser has not applied a remote offer or answer. `none` means it applied a description with no recognized candidates. |
 | Only `host (mDNS)` at both ends | The browsers advertised local names. Check that both devices share a local link, multicast works and the access point permits direct client traffic. Guest Wi-Fi, separate VLANs and some VPNs can prevent this. |
 | ICE stays at checking, then fails | No working pair was established. The browser does not report whether each mDNS name resolved. Check UDP reachability and compare the STUN run. |
 | ICE error 701 | A gathering attempt could not reach the server. Check whether other attempts produced a usable candidate and whether ICE selected a pair. See [ICE candidate errors](https://developer.mozilla.org/en-US/docs/Web/API/RTCPeerConnection/icecandidateerror_event). |
@@ -39,6 +41,10 @@ Share only the browser versions, network arrangement, STUN on or off, candidate 
 | Selected pair, no new video bytes | ICE established a path. Check for a PPSPP channel, an active publisher and a longer sample. A peer can receive all needed data elsewhere. |
 
 The browser handles mDNS resolution. The app does not fetch local names, disable address masking or request camera or microphone access. See [Multicast DNS](https://www.rfc-editor.org/rfc/rfc6762.html) and the [IETF WebRTC mDNS draft](https://datatracker.ietf.org/doc/html/draft-ietf-mmusic-mdns-ice-candidates).
+
+**STUN on** means the player configured the server. It cannot confirm that the browser sent a request. In the local `just test-redistribution` test, Chromium with [`disable_non_proxied_udp`](https://developer.chrome.com/docs/extensions/reference/api/privacy#type-IPHandlingPolicy) sends no requests to the test STUN server. Video can still arrive through the broadcaster connection.
+
+If your privacy requirements permit direct connections, compare the affected browser with a fresh standard browser profile on the same device and network. Keep the second viewer online. Check the local candidates first, then the selected pair and verified video counters. Direct connections can expose your public IP address to peers.
 
 ## Version 2 STUN
 

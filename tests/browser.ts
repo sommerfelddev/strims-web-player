@@ -109,12 +109,13 @@ async function fixture(address: string) {
   }
 }
 
-const launch = (allowAutoplay = true) =>
+const launch = (allowAutoplay = true, extraArgs: string[] = []) =>
   chromium.launch({
     executablePath:
       process.env.CHROMIUM ||
       execFileSync("which", ["chromium"], { encoding: "utf8" }).trim(),
     args: [
+      ...extraArgs,
       "--host-resolver-rules=MAP source.example.com 127.0.0.1",
       allowAutoplay
         ? "--autoplay-policy=no-user-gesture-required"
@@ -502,6 +503,37 @@ async function readVideoLink(page: Page) {
   };
 }
 
+async function verifyRestrictedIce(origin: string, invitation: string) {
+  const browser = await launch(true, [
+    "--webrtc-ip-handling-policy=disable_non_proxied_udp",
+  ]);
+  const stun = await localStun();
+  try {
+    const page = await (await instrument(browser)).newPage();
+    await page.goto(origin);
+    await joinWithStun(page, invitation, stun.port, true);
+    await page.waitForFunction(
+      () => document.querySelector("video")!.videoWidth > 0,
+    );
+    await openDiagnostics(page);
+    const output = page.locator("output");
+    await output.getByText(/browser found no local ICE candidates/).waitFor({
+      timeout: 45000,
+    });
+    const panel = await output.innerText();
+    assert.match(panel, /STUN server:\s*on/);
+    assert.match(panel, /Connected WebRTC peers:\s*0/);
+    assert.match(panel, /Local candidate events:\s*0/);
+    assert.equal(stun.requests(), 0);
+    console.log(
+      "Restricted Chromium played video with no local ICE candidates or STUN requests.",
+    );
+  } finally {
+    stun.close();
+    await browser.close();
+  }
+}
+
 async function verifyRedistribution(
   sender: Page,
   origin: string,
@@ -568,6 +600,7 @@ async function verifyRedistribution(
           .replaceAll("\n", " "),
       );
       assert.match(panel, /ICE state:\s*(connected|completed)/);
+      assert.doesNotMatch(panel, /browser found no local ICE candidates/);
       assert.match(
         panel,
         /Selected pair:\s*(host|srflx|prflx) → (host|srflx|prflx)/,
@@ -621,6 +654,10 @@ async function verifyRedistribution(
     );
     for (const page of [sender, receiver])
       await page.getByRole("button", { name: "Close" }).click();
+    if (withStun) {
+      await context.close();
+      await verifyRestrictedIce(origin, invitation);
+    }
   } finally {
     stun.close();
     await other.close();
