@@ -659,24 +659,33 @@ async function main() {
           const invitation = await fixture(address);
           assert(!invitations.includes(invitation));
           invitations.push(invitation);
-          const viewer = origin + (round ? "/player/" : "/");
+          const viewer = origin + (round ? "/player/?preview=1" : "/");
+          const permalink = viewer + "#" + invitation;
           if (round === 1) {
             await page.goto(viewer);
             await input.waitFor();
+            await input.fill(" " + invitation + " ");
+            assert(page.url() === viewer, "Typing must not change the URL");
             assert.deepEqual(await noState(), [0, 0, 0, 0, 0]);
           }
           const started = Date.now();
-          await page.goto(viewer + "#" + invitation);
-          await page.waitForURL(viewer);
-          await page.waitForFunction(
-            () => {
-              const video = document.querySelector("video")!;
-              return (
-                video.readyState >= 2 && video.videoWidth > 0 && !video.paused
-              );
-            },
-            undefined,
-            { timeout: 100000 },
+          if (round === 0) await page.goto(permalink);
+          else await input.press("Enter");
+          const waitForPlayback = () =>
+            page.waitForFunction(
+              () => {
+                const video = document.querySelector("video")!;
+                return (
+                  video.readyState >= 2 && video.videoWidth > 0 && !video.paused
+                );
+              },
+              undefined,
+              { timeout: 100000 },
+            );
+          await waitForPlayback();
+          assert(
+            page.url() === permalink,
+            "Active playback needs a private link",
           );
           assert.equal(await input.isVisible(), false);
           assert.equal(
@@ -689,6 +698,11 @@ async function main() {
           console.log(
             `Run ${round + 1} automatic playback in ${Date.now() - started} ms`,
           );
+          await page.reload();
+          await waitForPlayback();
+          assert(page.url() === permalink, "Reload must keep the private link");
+          assert.equal(receivedInvitation, false);
+          console.log("Playback resumed after reload.");
           await page.locator(".stage").waitFor({ state: "visible" });
           if (round === 0) await verifyMobile(viewer + "#" + invitation);
           await page.locator(".surface").hover();
@@ -740,6 +754,10 @@ async function main() {
             .getByRole("button", { name: "Disconnect", exact: true })
             .click();
           await input.waitFor();
+          assert(
+            page.url() === viewer,
+            "Disconnect must remove the invitation",
+          );
           assert.deepEqual(await noState(), [0, 0, 0, 0, 0]);
           assert.equal(
             await page
@@ -792,7 +810,28 @@ async function main() {
         .waitFor({ timeout: 20000 });
       await page.getByRole("button", { name: "Cancel", exact: true }).click();
       await input.waitFor();
+      assert(!new URL(page.url()).hash, "Cancel must remove the invitation");
       assert.equal(await input.inputValue(), "");
+      assert.deepEqual(await noState(), [0, 0, 0, 0, 0]);
+
+      const clean = page.url();
+      const privateLink = clean + "#" + invitations.at(-1);
+      await page.goto(privateLink);
+      await page.waitForFunction(() => history.state?.playerLink === true);
+      await page.goBack();
+      await input.waitFor();
+      await page.goForward();
+      await page.waitForTimeout(500);
+      assert(page.url() === clean, "Forward must not reopen an old session");
+      assert.equal(await input.inputValue(), "");
+      assert.deepEqual(await noState(), [0, 0, 0, 0, 0]);
+
+      await page.goto(privateLink);
+      await page.waitForFunction(() => history.state?.playerLink === true);
+      await page.goto(origin + "/");
+      await page.goBack();
+      await input.waitFor({ timeout: 5000 });
+      assert(page.url() === clean, "Back must not reopen an old session");
       assert.deepEqual(await noState(), [0, 0, 0, 0, 0]);
     }
     assert.equal(receivedInvitation, false);

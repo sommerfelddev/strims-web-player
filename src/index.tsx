@@ -8,6 +8,18 @@ import "./style.css";
 import type { PlaybackStats } from "./streaming/engine";
 
 const emptyStatus = "Validating invitation";
+const linkPrefix = "#" + INVITATION_PREFIX;
+
+function clearInvitationLink() {
+  if (!location.hash.startsWith(linkPrefix)) return;
+  const url = new URL(location.href);
+  url.hash = "";
+  try {
+    history.replaceState(null, "", url);
+  } catch {
+    location.replace(url.href);
+  }
+}
 
 function DonationFooter() {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -85,7 +97,7 @@ function App() {
   const about = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
 
-  function disconnect() {
+  function stopSession() {
     control.current?.abort();
     control.current = null;
     wakeRetry.current = null;
@@ -108,40 +120,46 @@ function App() {
     requestAnimationFrame(() => input.current?.focus());
   }
 
+  function disconnect() {
+    stopSession();
+    clearInvitationLink();
+  }
+
   useEffect(() => {
     document.title = branding.name;
-    const leave = () => disconnect();
     const readInvitationLink = () => {
       const fragment = window.location.hash;
-      if (!fragment.startsWith("#" + INVITATION_PREFIX)) return;
-      if (control.current) disconnect();
-      setNotice("");
-      const url = new URL(window.location.href);
-      url.hash = "";
-      try {
-        window.history.replaceState(null, "", url);
-      } catch {
-        setCode("");
-        setNotice(
-          "The invitation link could not be opened. Paste the invitation code here.",
-        );
-        return;
-      }
+      if (!fragment.startsWith(linkPrefix)) return;
+      if (control.current) stopSession();
       if (fragment.length > MAX_INVITATION_LENGTH + 1) {
-        setCode("");
+        disconnect();
         setNotice("This invitation is too large.");
         return;
       }
       void startWatching(fragment.slice(1));
     };
-    readInvitationLink();
+    // Reload opens a fresh session. Back and Forward must not resume an old one.
+    const navigation = performance.getEntriesByType(
+      "navigation",
+    )[0] as PerformanceNavigationTiming;
+    if (navigation?.type === "back_forward") clearInvitationLink();
+    else readInvitationLink();
+    const restore = (event: PageTransitionEvent) => {
+      if (event.persisted) disconnect();
+    };
+    const traverse = (event: PopStateEvent) => {
+      stopSession();
+      if (event.state?.playerLink) clearInvitationLink();
+    };
     window.addEventListener("hashchange", readInvitationLink);
-    window.addEventListener("pagehide", leave);
-    window.addEventListener("popstate", leave);
+    window.addEventListener("pagehide", stopSession);
+    window.addEventListener("pageshow", restore);
+    window.addEventListener("popstate", traverse);
     return () => {
       window.removeEventListener("hashchange", readInvitationLink);
-      window.removeEventListener("pagehide", leave);
-      window.removeEventListener("popstate", leave);
+      window.removeEventListener("pagehide", stopSession);
+      window.removeEventListener("pageshow", restore);
+      window.removeEventListener("popstate", traverse);
       control.current?.abort();
     };
   }, []);
@@ -174,6 +192,17 @@ function App() {
       const invitation = adapter.parse(invitationCode);
       await adapter.validate(invitation);
       if (!current()) return;
+      try {
+        history.replaceState(
+          { playerLink: true },
+          "",
+          "#" + invitationCode.trim(),
+        );
+      } catch {
+        throw new Error(
+          "The browser could not set the private link. Reload and try again.",
+        );
+      }
       setCode("");
       const { playStream, AccessError, delay } =
         await import("./streaming/engine");
@@ -308,7 +337,9 @@ function App() {
             </button>
           </form>
           <aside>
-            Peers may receive video from you and see your IP address.{" "}
+            Peers may receive video from you and see your IP address. Starting
+            playback puts your invitation in the address bar and may save it in
+            browser history.{" "}
             <button className="link" onClick={() => about.current.showModal()}>
               Learn more
             </button>
@@ -361,7 +392,12 @@ function App() {
         </p>
         <p>
           Your browser shares video with peers. They and the network operator
-          may see your IP address. Keep your invitation private.
+          may see your IP address.
+        </p>
+        <p>
+          Anyone with the link can use your invitation. Refresh to reconnect.
+          Disconnect to remove the invitation from the address bar. Your browser
+          may keep a copy in its history.
         </p>
         <p>
           You are responsible for how you use the player. To the extent the law

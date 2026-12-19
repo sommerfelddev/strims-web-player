@@ -4,7 +4,9 @@ P2P Livestream Web Player is a static website for viewing private Strims livestr
 
 Paste a `strims1.` invitation from a compatible broadcaster to start watching. See the [integration notes](docs/integration.md) for the binary format and the checks the viewer applies.
 
-You can also share an invitation as a private link in the form `https://player.example.com/#strims1.<invitation>`. Opening the link clears the fragment from the address bar and starts playback. Anyone with the full link can use the invitation.
+After you submit a valid code, the address bar shows a private link such as `https://player.example.com/#strims1.<invitation>`. Copy the address to share it privately. Opening the link or refreshing the page starts a new connection while the invitation is valid.
+
+**Anyone with the link can use the invitation.** The browser can retain it in history. Select **Disconnect** or **Cancel** to remove the invitation from the current URL. Refresh then opens the empty invitation screen.
 
 The player tries to start with sound. If the browser allows only muted playback, select **Enable sound**. If it blocks all autoplay, select **Play**.
 
